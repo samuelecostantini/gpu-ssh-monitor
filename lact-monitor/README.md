@@ -1,6 +1,6 @@
 # Lact Monitor
 
-An Android app for monitoring AMD GPUs on your Linux machines over SSH. It speaks to the [lact](https://github.com/ambient-Linux/lact) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
+An Android app for monitoring AMD GPUs on your Linux machines over SSH. It speaks to the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
 
 Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE UI — a real Android app written in Laravel, no web view in sight.
 
@@ -34,7 +34,7 @@ Phone ──(Tailscale VPN)──▶ Linux host
 - Node.js (for the NativePHP mobile toolchain)
 - JDK 17
 - Android SDK (for building the APK)
-- A Linux host with [lact](https://github.com/ambient-Linux/lact) installed, reachable over SSH
+- A Linux host with [LACT](https://github.com/ilya-zlobintsev/LACT) installed, reachable over SSH
 
 ## Setup
 
