@@ -1,85 +1,30 @@
 # Lact Monitor
 
-An Android app for monitoring AMD GPUs on your Linux machines over SSH. It speaks to the [lact](https://github.com/ambient-Linux/lact) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
+An Android app for monitoring AMD GPUs on your Linux machines over SSH. It talks to the [lact](https://github.com/ambient-Linux/lact) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
 
 Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE UI — a real Android app written in Laravel, no web view in sight.
 
-## Features
-
-- **Multiple hosts** — save as many Linux boxes as you like (name, host, port, user, password). Passwords are encrypted at rest with Laravel's `encrypted` cast.
-- **Tailscale-friendly** — designed to run over a Tailscale VPN; just add the host's `100.x.y.z` address (or its tailscale name).
-- **Sudo toggle** — per-host switch to wrap every remote call in `sudo -n`, for when the lact daemon socket is root-only.
-- **lact detection** — the app checks that `lact` is actually installed on the host before trying to use it.
-- **GPU list** — see every GPU on the host with its PCI ID, name, and type.
-- **Live stats** — per-GPU polling of clocks, voltage, power, temperatures, VRAM, fan speed, and throttling reasons.
-- **GPU info** — the full `lact cc info`-style breakdown for any GPU.
-
-## How it works
+## Repository layout
 
 ```
-Phone ──(Tailscale VPN)──▶ Linux host
-                             │
-                             ▼
-                       sshd ──▶ lact cli ...
+.
+├── lact-monitor/   # The full project source code (Laravel + NativePHP)
+└── README.md       # This file
 ```
 
-- **SSH**: [phpseclib](https://github.com/phpseclib/phpseclib) 4 (pure-PHP SSH2) — no shell exec, no external binaries.
-- **Command pattern**: every remote operation is a small command class (`CheckLactInstalledCommand`, `ListGpusCommand`, `GpuInfoCommand`, `GpuStatsCommand`) implementing a shared `RemoteCommand` interface.
-- **Parsing**: dedicated parsers turn `lact` CLI text output into typed DTOs (`Gpu`, `GpuInfo`, `GpuStats`), covered by unit tests with real `lact` output samples.
-- **UI**: NativePHP SuperNative components (`NativeComponent` + `<native:*>` Blade elements) with `#[Poll]` for live stats. SSH work always runs off the render path via `$this->async()`.
+## Download the app
 
-## Requirements
-
-- PHP 8.3+ and Composer
-- Node.js (for the NativePHP mobile toolchain)
-- JDK 17
-- Android SDK (for building the APK)
-- A Linux host with [lact](https://github.com/ambient-Linux/lact) installed, reachable over SSH
-
-## Setup
+Grab the latest APK from the [Releases](../../releases) page and install it on your Android device:
 
 ```bash
-composer install
-cp .env.example .env
-php artisan key:generate
-php artisan test
-```
-
-## Building the app
-
-Run on a connected Android device with USB debugging enabled:
-
-```bash
-php artisan native:run android
-```
-
-Or build a debug APK without a device:
-
-```bash
-php artisan native:build-debug-apk
-```
-
-The APK lands in `nativephp/android/app/build/outputs/apk/debug/app-debug.apk`. Install it with:
-
-```bash
-adb install -r -d nativephp/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r -d lact-monitor-v1.0.0-debug.apk
 ```
 
 > **First launch** shows "Loading…" for 20–30 seconds while the app unpacks — that's normal, not a hang.
 
-## Project layout
+## Run it yourself
 
-```
-app/
-├── NativeComponents/   # Screens: Hosts, HostForm, GpuList, GpuDetail
-├── Ssh/
-│   ├── SshClient.php   # phpseclib SSH2 wrapper (never throws)
-│   └── Commands/       # Command pattern: one class per remote operation
-├── Parsers/            # lact CLI output → DTOs
-├── Data/               # Gpu, GpuInfo, GpuStats (JSON-round-trippable)
-└── Models/Host.php     # Encrypted password, sudo flag
-resources/views/native/ # EDGE Blade views for each screen
-```
+The complete source code lives in the [`lact-monitor/`](lact-monitor) folder. See its [README](lact-monitor/README.md) for setup, building, and project layout.
 
 ## License
 
