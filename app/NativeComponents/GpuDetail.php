@@ -23,6 +23,9 @@ use RuntimeException;
  */
 class GpuDetail extends NativeComponent
 {
+    /** How many samples each rolling chart keeps. */
+    public const HISTORY_LIMIT = 24;
+
     public ?int $hostId = null;
 
     public string $gpuId = '0';
@@ -40,6 +43,20 @@ class GpuDetail extends NativeComponent
     public ?string $lastUpdated = null;
 
     public bool $statsInFlight = false;
+
+    /**
+     * Sensor name => rolling temperature samples.
+     *
+     * @var array<string, array<int, array{t: int, v: float}>>
+     */
+    public array $tempHistory = [];
+
+    /**
+     * Rolling power-usage samples.
+     *
+     * @var array<int, array{t: int, v: float}>
+     */
+    public array $powerHistory = [];
 
     public function mount(?string $id = null, ?string $gpuId = null): void
     {
@@ -131,6 +148,7 @@ class GpuDetail extends NativeComponent
             ->timeout(30)
             ->finished(function (array $payload): void {
                 $this->stats = GpuStats::fromArray($payload);
+                $this->recordSample();
                 $this->statsError = null;
                 $this->lastUpdated = now()->format('H:i:s');
                 $this->statsInFlight = false;
@@ -142,6 +160,30 @@ class GpuDetail extends NativeComponent
                 $this->statsError ??= $e->getMessage();
                 $this->statsInFlight = false;
             });
+    }
+
+    /**
+     * Append the current stats to the rolling histories that feed the charts.
+     * Called after every successful stats fetch. Each sample is stamped with
+     * its wall-clock time so the trend chart can place it on a time axis.
+     */
+    public function recordSample(): void
+    {
+        if ($this->stats === null) {
+            return;
+        }
+
+        $timestamp = now()->getTimestamp();
+
+        foreach ($this->stats->temperatures as $sensor => $temp) {
+            $this->tempHistory[$sensor][] = ['t' => $timestamp, 'v' => (float) $temp];
+            $this->tempHistory[$sensor] = array_slice($this->tempHistory[$sensor], -self::HISTORY_LIMIT);
+        }
+
+        if ($this->stats->powerUsageW !== null) {
+            $this->powerHistory[] = ['t' => $timestamp, 'v' => $this->stats->powerUsageW];
+            $this->powerHistory = array_slice($this->powerHistory, -self::HISTORY_LIMIT);
+        }
     }
 
     public function render(): View
