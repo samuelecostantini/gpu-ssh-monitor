@@ -25,4 +25,16 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
-/nativephp
+# NativePHP Mobile: track app source, ignore generated/bundled artifacts
+/nativephp/android/.gradle
+/nativephp/android/.kotlin
+/nativephp/android/build
+/nativephp/android/app/build
+/nativephp/android/local.properties
+/nativephp/android/laravel
+/nativephp/android/app/src/main/assets
+/nativephp/android/app/src/main/cpp
+/nativephp/android/app/src/main/staticLibs
+/nativephp/android/.nativephp-binaries.json
+/nativephp/android/.nativephp-build-state.json
+/nativephp/binaries
