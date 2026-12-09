@@ -46,14 +46,34 @@ class TrendChartTest extends TestCase
         $this->assertStringContainsString('stroke="#EF4444"', $svg);
     }
 
-    public function test_it_renders_the_legend_with_latest_values(): void
+    public function test_it_exposes_legend_entries_with_latest_values(): void
+    {
+        $legend = TrendChart::legendEntries($this->twoSensorSeries(), '°C');
+
+        $this->assertCount(2, $legend);
+        $this->assertSame('Edge', $legend[0]['name']);
+        $this->assertSame('#F59E0B', $legend[0]['color']);
+        $this->assertSame('60°C', $legend[0]['value']);
+        $this->assertSame('Junction', $legend[1]['name']);
+        $this->assertSame('70°C', $legend[1]['value']);
+    }
+
+    public function test_legend_entries_skip_series_without_points(): void
+    {
+        $legend = TrendChart::legendEntries([
+            ...$this->twoSensorSeries(),
+            ['name' => 'Hotspot', 'color' => '#8B5CF6', 'points' => []],
+        ], '°C');
+
+        $this->assertSame(['Edge', 'Junction'], array_column($legend, 'name'));
+    }
+
+    public function test_the_svg_no_longer_carries_a_legend(): void
     {
         $svg = TrendChart::svg($this->twoSensorSeries(), '°C');
 
-        $this->assertStringContainsString('>Edge', $svg);
-        $this->assertStringContainsString('>Junction', $svg);
-        $this->assertStringContainsString('60°C', $svg);
-        $this->assertStringContainsString('70°C', $svg);
+        $this->assertStringNotContainsString('>Edge', $svg);
+        $this->assertStringNotContainsString('60°C', $svg);
     }
 
     public function test_it_returns_an_empty_string_without_points(): void
@@ -65,16 +85,16 @@ class TrendChartTest extends TestCase
         $this->assertSame('', TrendChart::document([], '°C'));
     }
 
-    public function test_it_escapes_series_names(): void
+    public function test_it_escapes_series_colors_in_the_svg(): void
     {
         $svg = TrendChart::svg([[
-            'name' => '<script>alert("x")</script>',
-            'color' => '#F59E0B',
+            'name' => 'Edge',
+            'color' => '#FFF" onload="alert(1)',
             'points' => [['t' => 1700000000, 'v' => 42.0]],
         ]]);
 
-        $this->assertStringNotContainsString('<script>', $svg);
-        $this->assertStringContainsString('&lt;script&gt;', $svg);
+        $this->assertStringNotContainsString('" onload="', $svg);
+        $this->assertStringContainsString('&quot;', $svg);
     }
 
     public function test_it_handles_a_single_sample_without_dividing_by_zero(): void

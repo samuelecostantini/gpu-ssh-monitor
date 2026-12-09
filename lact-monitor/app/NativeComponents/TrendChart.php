@@ -7,13 +7,17 @@ use Native\Mobile\Edge\NativeComponent;
 
 /**
  * Time-series line chart for rolling samples, rendered as a server-side
- * SVG inside a `native:webview`.
+ * SVG plot inside a `native:webview`.
  *
  * The webview reloads whenever its `html` prop changes, so every poll
  * cycle refreshes the chart without JavaScript. Each series (e.g. the
  * EDGE / JUNCTION temperature sensors) draws one polyline on a shared
  * time axis; samples carry a unix timestamp and a value, and the y axis
  * auto-scales to "nice" tick steps.
+ *
+ * The legend is rendered natively by the Blade view from `legendEntries()`
+ * so the latest values stay large and readable instead of being squeezed
+ * into the scaled SVG.
  */
 class TrendChart extends NativeComponent
 {
@@ -58,9 +62,9 @@ class TrendChart extends NativeComponent
     }
 
     /**
-     * Standalone SVG markup: legend row, y grid with labels, one polyline
-     * (plus an end dot) per series, and the wall-clock window on the
-     * x axis.
+     * Standalone SVG markup: y grid with labels, one polyline (plus an
+     * end dot) per series, and the wall-clock window on the x axis. The
+     * legend lives outside the webview — see `legendEntries()`.
      *
      * @param  array<int, array{name: string, color: string, points: array<int, array{t: int, v: float}>}>  $series
      */
@@ -77,12 +81,11 @@ class TrendChart extends NativeComponent
 
         // Canvas geometry, in viewBox units.
         $width = 320;
-        $height = 150;
-        $legendY = 10;
-        $plotTop = 26;
-        $plotBottom = 126;
-        $axisY = 142;
-        $plotLeft = 30;
+        $height = 140;
+        $plotTop = 10;
+        $plotBottom = 116;
+        $axisY = 132;
+        $plotLeft = 32;
         $plotRight = $width - 8;
 
         $values = [];
@@ -120,7 +123,6 @@ class TrendChart extends NativeComponent
         $grid = '#9CA3AF';
         $out = [
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '.$width.' '.$height.'" preserveAspectRatio="xMidYMid meet" font-family="sans-serif">',
-            self::legend($series, $unit, $width, $legendY),
         ];
 
         // Horizontal grid lines with y-axis labels.
@@ -131,12 +133,12 @@ class TrendChart extends NativeComponent
             $y = $yFor($tick);
 
             $out[] = '<line x1="'.$plotLeft.'" y1="'.$y.'" x2="'.$plotRight.'" y2="'.$y.'" stroke="'.$grid.'" stroke-opacity="0.18"/>';
-            $out[] = '<text x="'.($plotLeft - 4).'" y="'.($y + 3).'" text-anchor="end" font-size="9" fill="'.$grid.'">'.self::formatTick($tick, $step).'</text>';
+            $out[] = '<text x="'.($plotLeft - 4).'" y="'.($y + 4).'" text-anchor="end" font-size="11" fill="'.$grid.'">'.self::formatTick($tick, $step).'</text>';
         }
 
         // Wall-clock window on the x axis.
-        $out[] = '<text x="'.$plotLeft.'" y="'.$axisY.'" text-anchor="start" font-size="8" fill="'.$grid.'">'.date('H:i:s', $tMin).'</text>';
-        $out[] = '<text x="'.$plotRight.'" y="'.$axisY.'" text-anchor="end" font-size="8" fill="'.$grid.'">'.date('H:i:s', $tMax).'</text>';
+        $out[] = '<text x="'.$plotLeft.'" y="'.$axisY.'" text-anchor="start" font-size="10" fill="'.$grid.'">'.date('H:i:s', $tMin).'</text>';
+        $out[] = '<text x="'.$plotRight.'" y="'.$axisY.'" text-anchor="end" font-size="10" fill="'.$grid.'">'.date('H:i:s', $tMax).'</text>';
 
         // One polyline plus an end dot per series.
         foreach ($series as $entry) {
@@ -205,51 +207,35 @@ class TrendChart extends NativeComponent
     }
 
     /**
+     * One entry per series for the native legend rows in the Blade view:
+     * the sensor name, its palette color, and the latest value formatted
+     * with the unit. Names and colors are passed through raw — Blade
+     * escapes text, and the color goes into an EDGE attribute binding.
+     *
      * @param  array<int, array{name: string, color: string, points: array<int, array{t: int, v: float}>}>  $series
+     * @return array<int, array{name: string, color: string, value: string}>
      */
-    private static function legend(array $series, ?string $unit, int $width, float $y): string
+    public static function legendEntries(array $series, ?string $unit = null): array
     {
         $entries = [];
 
         foreach ($series as $entry) {
-            $points = $entry['points'];
+            $points = $entry['points'] ?? [];
+
+            if ($points === []) {
+                continue;
+            }
+
             $latest = $points[count($points) - 1];
-            $value = self::formatValue((float) $latest['v']).($unit ?? '');
 
             $entries[] = [
-                'name' => self::escape($entry['name']),
-                'color' => self::escape($entry['color']),
-                'value' => self::escape($value),
+                'name' => $entry['name'],
+                'color' => $entry['color'],
+                'value' => self::formatValue((float) $latest['v']).($unit ?? ''),
             ];
         }
 
-        // Shrink the type just enough to keep every entry on one row.
-        $charWidth = 5.4;
-        $total = 0.0;
-
-        foreach ($entries as $entry) {
-            $total += 12 + (mb_strlen($entry['name']) + mb_strlen($entry['value']) + 1) * $charWidth + 16;
-        }
-
-        $fontSize = 9.0;
-
-        if ($total > $width - 4) {
-            $fontSize = round(9 * ($width - 4) / $total, 1);
-            $charWidth *= $fontSize / 9;
-        }
-
-        $out = [];
-        $x = 2.0;
-
-        foreach ($entries as $entry) {
-            $out[] = '<circle cx="'.round($x + 3, 1).'" cy="'.$y.'" r="3" fill="'.$entry['color'].'"/>';
-            $out[] = '<text x="'.round($x + 9, 1).'" y="'.($y + 3).'" font-size="'.$fontSize.'" fill="#9CA3AF">'
-                .$entry['name'].' <tspan fill="'.$entry['color'].'" font-weight="600">'.$entry['value'].'</tspan></text>';
-
-            $x += 9 + (mb_strlen($entry['name']) + mb_strlen($entry['value']) + 1) * $charWidth + 16;
-        }
-
-        return implode('', $out);
+        return $entries;
     }
 
     private static function formatValue(float $value): string
