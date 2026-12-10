@@ -13,6 +13,7 @@ Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE
 - **GPU list** — see every GPU on the host with its PCI ID, name, and type.
 - **Live stats** — per-GPU polling of clocks, voltage, power, temperatures, VRAM, fan speed, and throttling reasons.
 - **GPU info** — the full `lact cc info`-style breakdown for any GPU.
+- **Persistent GPU notifications** — subscribe to individual GPUs from the notification settings screen; each subscribed GPU keeps a persistent Android notification refreshed in the background over SSH. Notification timing uses exact alarms; some OEMs (Xiaomi, Samsung, Huawei) may still defer or kill background refresh unless the app is exempted from battery optimization.
 
 ## How it works
 

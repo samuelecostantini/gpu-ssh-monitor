@@ -3,6 +3,7 @@
 namespace App\NativeComponents;
 
 use App\Models\Host;
+use App\Services\GpuNotifier;
 use App\Ssh\Commands\CheckLactInstalledCommand;
 use App\Ssh\SshClient;
 use Illuminate\View\View;
@@ -97,10 +98,16 @@ class HostForm extends NativeComponent
         $this->back();
     }
 
-    public function delete(): void
+    public function delete(GpuNotifier $notifier): void
     {
         if ($this->hostId !== null) {
-            Host::whereKey($this->hostId)->delete();
+            $host = Host::find($this->hostId);
+            if ($host) {
+                foreach ($host->notifiedGpus as $subscription) {
+                    $notifier->cancel($subscription);
+                }
+                Host::whereKey($this->hostId)->delete();
+            }
         }
 
         $this->back();

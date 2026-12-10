@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\HostFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Host extends Model
 {
@@ -37,6 +38,16 @@ class Host extends Model
             'use_sudo' => 'boolean',
             'port' => 'integer',
         ];
+    }
+
+    /**
+     * The GPUs subscribed to persistent notifications for on this host.
+     *
+     * @return HasMany<NotifiedGpu, $this>
+     */
+    public function notifiedGpus(): HasMany
+    {
+        return $this->hasMany(NotifiedGpu::class);
     }
 
     /**

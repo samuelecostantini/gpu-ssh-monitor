@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
 
+    <!-- GPU monitoring notifications: persistent stats + background refresh -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -47,5 +52,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- GPU notification refresh alarm. Internal only: fired by our own
+             PendingIntent, never by other apps. -->
+        <receiver
+            android:name=".notifications.GpuNotificationReceiver"
+            android:exported="false" />
+
+        <!-- Re-arm the refresh alarm after a reboot when the feature is on. -->
+        <receiver
+            android:name=".notifications.GpuNotificationBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

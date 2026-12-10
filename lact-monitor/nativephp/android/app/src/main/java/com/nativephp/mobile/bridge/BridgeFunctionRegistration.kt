@@ -13,6 +13,7 @@ import com.nativephp.mobile.bridge.functions.SystemFunctions
 import com.nativephp.mobile.bridge.functions.UIFunctions
 import com.nativephp.mobile.bridge.plugins.registerContextOnlyBridgeFunctions
 import com.nativephp.mobile.bridge.plugins.registerPluginBridgeFunctions
+import com.nativephp.mobile.notifications.NotificationFunctions
 
 /**
  * Register all bridge functions with the registry
@@ -37,6 +38,11 @@ fun registerBridgeFunctions(activity: FragmentActivity, context: Context) {
     registry.register("File.Copy", FileFunctions.Copy(activity))
 
     registry.register("UI.SetBackground", UIFunctions.SetBackground(activity))
+
+    // Notifications.RequestPermission needs the Activity to show the system
+    // prompt; the rest of Notifications.* are Context-only and registered
+    // with the core functions above.
+    registry.register("Notifications.RequestPermission", NotificationFunctions.RequestPermission(activity))
 
     // Register plugin bridge functions
     registerPluginBridgeFunctions(activity, context)
@@ -96,6 +102,15 @@ private fun registerCoreContextBridgeFunctions(registry: BridgeFunctionRegistry,
     registry.register("System.OpenInBrowser", SystemFunctions.OpenInBrowser(context))
 
     registry.register("UI.SetTransition", UIFunctions.SetTransition())
+
+    // Notifications.* — Lact Monitor's built-in GPU monitoring
+    // notifications. Context-only (no Activity) so the headless PHP booted
+    // by runArtisan() can post and cancel from the alarm receiver.
+    registry.register("Notifications.AreEnabled", NotificationFunctions.AreEnabled(context))
+    registry.register("Notifications.Upsert", NotificationFunctions.Upsert(context))
+    registry.register("Notifications.Cancel", NotificationFunctions.Cancel(context))
+    registry.register("Notifications.CancelAll", NotificationFunctions.CancelAll(context))
+    registry.register("Notifications.SetBackgroundRefresh", NotificationFunctions.SetBackgroundRefresh(context))
 
     // Performance tracking
     registry.register("Perf.Enable", PerfFunctions.Enable())

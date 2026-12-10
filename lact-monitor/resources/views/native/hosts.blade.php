@@ -1,4 +1,6 @@
-<native:top-bar title="Lact Monitor" subtitle="GPU monitoring over SSH" />
+<native:top-bar title="Lact Monitor" subtitle="GPU monitoring over SSH">
+    <native:top-bar-action id="settings" icon="settings" label="Settings" url="/settings" />
+</native:top-bar>
 
 <native:column class="w-full h-full bg-theme-background">
     @if ($hosts->isEmpty())

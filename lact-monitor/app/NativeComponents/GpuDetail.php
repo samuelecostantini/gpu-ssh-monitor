@@ -2,9 +2,11 @@
 
 namespace App\NativeComponents;
 
+use App\Data\Gpu;
 use App\Data\GpuInfo;
 use App\Data\GpuStats;
 use App\Models\Host;
+use App\Models\NotifiedGpu;
 use App\Parsers\GpuInfoParser;
 use App\Parsers\GpuStatsParser;
 use App\Ssh\Commands\GpuInfoCommand;
@@ -71,9 +73,9 @@ class GpuDetail extends NativeComponent
      * loop is never blocked by SSH latency.
      */
     #[Poll(3000)]
-    public function refresh(): void
+    public function refresh(GpuNotifier $notifier): void
     {
-        $this->fetchStats();
+        $this->fetchStats($notifier);
     }
 
     public function retryInfo(): void
@@ -119,7 +121,7 @@ class GpuDetail extends NativeComponent
             });
     }
 
-    private function fetchStats(): void
+    private function fetchStats(GpuNotifier $notifier): void
     {
         if ($this->statsInFlight) {
             return;
@@ -146,11 +148,45 @@ class GpuDetail extends NativeComponent
             return (new GpuStatsParser)->parse($result->output)->toArray();
         })
             ->timeout(30)
-            ->finished(function (array $payload): void {
+            ->finished(function (array $payload) use ($notifier): void {
                 $this->stats = GpuStats::fromArray($payload);
                 $this->recordSample();
                 $this->statsError = null;
                 $this->lastUpdated = now()->format('H:i:s');
+
+                // Piggyback upsert for notifications: while this screen is
+                // open, keep the subscribed notification as fresh as the
+                // stats on it (3 s instead of the 20 s home poll).
+                try {
+                    if ($this->info?->gpuId !== null) {
+                        // Find the NotifiedGpu row for this screen's host + that pci_id
+                        $subscription = NotifiedGpu::where('host_id', $this->hostId)
+                            ->where('pci_id', $this->info->gpuId)
+                            ->first();
+
+                        if ($subscription) {
+                            $status = $notifier->areEnabled();
+                            if ($status['enabled'] && $status['armed']) {
+                                // The screen addresses the GPU by its list index;
+                                // the info header carries the PCI id.
+                                $gpu = new Gpu(
+                                    (int) $this->gpuId,
+                                    $this->info->gpuId,
+                                    $subscription->gpu_name,
+                                );
+
+                                $notifier->upsert($subscription, $gpu, $this->stats, Host::find($this->hostId), $this->lastUpdated ?? '');
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('Notification upsert failed in GPU detail screen', [
+                        'host' => $this->hostId,
+                        'gpu' => $this->info?->gpuId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+
                 $this->statsInFlight = false;
             })
             ->failed(function (\Throwable $e): void {
