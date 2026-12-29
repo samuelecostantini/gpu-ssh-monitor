@@ -277,17 +277,26 @@
                             Commands run on {{ $hostName }} — tap one to watch its output live.
                         </native:text>
 
-                        @foreach (\App\Data\LabActions::all() as $item)
-                            <native:pressable class="w-full rounded-lg bg-theme-surface" @press="openAction('{{ $item['key'] }}')">
-                                <native:row class="w-full items-center gap-3 p-4">
-                                    <native:icon :ios="$item['ios']" :android="$item['android']" :size="24" :class="$item['destructive'] ? 'text-theme-destructive' : 'text-theme-primary'" />
-                                    <native:column class="flex-1 gap-0.5">
-                                        <native:text class="text-base font-semibold {{ $item['destructive'] ? 'text-theme-destructive' : 'text-theme-on-surface' }}">{{ $item['label'] }}</native:text>
-                                        <native:text class="text-xs text-theme-on-surface-variant">{{ $item['description'] }}</native:text>
-                                    </native:column>
-                                    <native:icon :ios="'chevron.right'" :android="'chevron_right'" :size="14" class="text-theme-on-surface-variant" />
-                                </native:row>
-                            </native:pressable>
+                        {{-- Two-column tile grid: actions chunked into rows of
+                             two, each tile stretched to its row's height. --}}
+                        @php
+                            $actionRows = array_chunk(\App\Data\LabActions::all(), 2);
+                        @endphp
+                        @foreach ($actionRows as $actionRow)
+                            <native:row class="w-full items-stretch gap-3">
+                                @foreach ($actionRow as $item)
+                                    <native:pressable class="flex-1 rounded-lg bg-theme-surface" @press="openAction('{{ $item['key'] }}')">
+                                        <native:column class="w-full items-start gap-2 p-4">
+                                            <native:icon :ios="$item['ios']" :android="$item['android']" :size="28" :class="$item['destructive'] ? 'text-theme-destructive' : 'text-theme-primary'" />
+                                            <native:text class="text-sm font-semibold leading-snug {{ $item['destructive'] ? 'text-theme-destructive' : 'text-theme-on-surface' }}">{{ $item['label'] }}</native:text>
+                                            <native:text class="text-xs text-theme-on-surface-variant">{{ $item['description'] }}</native:text>
+                                        </native:column>
+                                    </native:pressable>
+                                @endforeach
+                                @if (count($actionRow) === 1)
+                                    <native:spacer />
+                                @endif
+                            </native:row>
                         @endforeach
 
                         <native:text class="text-xs text-theme-on-surface-variant">
