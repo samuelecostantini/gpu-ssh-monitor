@@ -1,26 +1,24 @@
-# Lact Monitor
+# Home Lab Companion
 
-An Android app for monitoring AMD GPUs on your Linux machines over SSH. It talks to the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
+An Android app that keeps your home lab machine in your pocket: live GPU/CPU/RAM/temperature monitoring over SSH, plus one-tap remote actions (start services, power off) with their output streaming into a live terminal.
 
 Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE UI — a real Android app written in Laravel, no web view in sight.
 
-## What is Lact Monitor?
+## What is Home Lab Companion?
 
-Lact Monitor turns your phone into a pocket dashboard for the GPUs on your Linux boxes. It SSHes into each machine and reads everything from the LACT daemon — no agent, no web server, no port forwarding beyond plain SSH:
+Home Lab Companion turns your phone into a companion dashboard for a single Linux lab machine. It SSHes into the host and reads GPU stats from the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon (Linux AMD GPU controller) plus system stats straight from `/proc`, `free` and `sensors` — no agent, no web server, no port forwarding beyond plain SSH:
 
-- **Multiple hosts** — monitor as many machines as you like, each with its own credentials (encrypted at rest on the phone).
+- **Single host** — one lab machine, configured on first launch (credentials encrypted at rest on the phone).
+- **Monitor tab** — CPU usage (overall + per core), load average, memory and swap, temperature sensors, and every GPU with live VRAM/temp/power stats. Tap a GPU for the full detail screen with trend charts.
+- **Actions tab** — remote commands (start OpenCode, start cosyra, launch Strata, power off) that run detached on the host while a full-screen terminal streams their output live.
 - **Tailscale-friendly** — designed to run over a Tailscale VPN; just use the host's `100.x.y.z` address or its Tailscale name.
-- **GPU list** — every GPU on the host, with PCI ID and name.
-- **Live stats** — per-GPU polling of clocks, voltage, power, temperatures, VRAM, fan speed, and throttling reasons.
-- **Trend charts** — temperature and power history, drawn live on the GPU detail screen.
-- **Full GPU info** — the complete `lact` info breakdown for any GPU.
-- **Sudo support** — per-host toggle for when the LACT daemon socket is root-only.
+- **Sudo support** — per-host toggle for when the LACT daemon socket is root-only; destructive actions carry their own `sudo -n`.
 
 ```
-Phone ──(Tailscale VPN)──▶ Linux host
+Phone ──(Tailscale VPN)──▶ Linux lab machine
                              │
                              ▼
-                           sshd ──▶ lact cli ...
+                           sshd ──▶ lact cli ... / sensors / systemctl ...
 ```
 
 ## Download the app
@@ -28,7 +26,7 @@ Phone ──(Tailscale VPN)──▶ Linux host
 Grab the latest APK from the [Releases](../../releases) page and install it on your Android device:
 
 ```bash
-adb install -r -d lact-monitor-v1.0.0-debug.apk
+adb install -r -d home-lab-companion-v1.0.0-debug.apk
 ```
 
 Or transfer the APK to the phone and open it (allow installs from unknown sources).
@@ -54,7 +52,7 @@ If you're away from home, install [Tailscale](https://tailscale.com) on both the
 
 ### 2. Install LACT on the host (if it isn't there)
 
-The app reads everything from the LACT daemon, so the host needs LACT installed. The app even checks for it: if it's missing, "Test connection" will tell you.
+The GPU monitoring reads from the LACT daemon, so the host needs LACT installed. The app even checks for it: if it's missing, "Test connection" will tell you.
 
 Install it with your package manager:
 
@@ -83,24 +81,30 @@ Verify it works by running `lact cli list-gpus` — it should print your GPUs.
 
 ### 3. Add the host in the app
 
-1. Open Lact Monitor and tap **Add host** (or the **+** button).
+1. Open Home Lab Companion and tap **Add host**.
 2. Fill in the form:
-   - **Name** — a label for the machine (e.g. "Gaming PC").
+   - **Name** — a label for the machine (e.g. "Lab PC").
    - **Host** — IP address, hostname, or Tailscale name.
    - **Username** / **Password** — your SSH credentials.
-   - **Use sudo** — enable when the LACT socket is root-only (the default). The app then runs every command as `sudo -n lact ...`, which requires your user to have passwordless sudo for `lact`. Add this to the host's sudoers (via `sudo visudo`):
+   - **Use sudo** — enable when the LACT socket is root-only (the default). The app then runs its monitoring commands as `sudo -n lact ...`, which requires your user to have passwordless sudo for `lact`. Add this to the host's sudoers (via `sudo visudo`):
      ```
      youruser ALL=(root) NOPASSWD: /usr/bin/lact
      ```
      If your user can already access the LACT socket without root, leave the toggle off.
 3. Tap **Test connection** — the app SSHes in and checks that `lact` is installed. You'll see "Connected — lact is installed.", a warning if LACT is missing, or the exact error.
-4. Tap **Add host** to save.
+4. Tap **Add host** to save. The dashboard opens with your machine's live stats.
 
-### 4. Watch your GPUs
+### 4. Monitor and act
 
-- Tap a host in the list to see its **GPUs** (name, PCI ID, type).
-- Tap a GPU to open the **detail screen**: a Healthy/Throttled status line, headline tiles (max temp, power, clock, fan), live **trend charts** for temperature and power, meters for VRAM, power and fan, plus the full GPU info. Stats refresh automatically while the screen is open.
-- To edit or delete a host, open it from the pencil icon on the home screen.
+- **Monitor tab** — CPU, memory, temperatures and GPU cards refresh every few seconds. Tap a GPU for the detail screen: status line, trend charts, meters for VRAM/power/fan, and the full GPU info.
+- **Actions tab** — tap an action to start it on the host and watch its output stream in a full-screen terminal. Closing the modal never kills a running command; reopen-free, the command finishes on its own.
+- The **power off** action needs passwordless sudo for the SSH user:
+  ```
+  youruser ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
+  ```
+- **Host settings** — edit or forget the host from the bottom of the Actions tab.
+
+> The action commands (OpenCode, cosyra, Strata) are placeholders wired in `app/Data/LabActions.php` — edit the command strings there to point at your real services.
 
 ## Repository layout
 

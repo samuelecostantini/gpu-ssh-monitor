@@ -1,32 +1,32 @@
-# Lact Monitor
+# Home Lab Companion
 
-An Android app for monitoring AMD GPUs on your Linux machines over SSH. It speaks to the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon (Linux AMD GPU controller) and pretty-prints what the CLI knows: your GPUs, their live stats, and their full info.
+An Android app that keeps your home lab machine in your pocket: live GPU/CPU/RAM/temperature monitoring over SSH, plus one-tap remote actions with their output streaming into a live terminal.
 
 Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE UI — a real Android app written in Laravel, no web view in sight.
 
 ## Features
 
-- **Multiple hosts** — save as many Linux boxes as you like (name, host, port, user, password). Passwords are encrypted at rest with Laravel's `encrypted` cast.
-- **Tailscale-friendly** — designed to run over a Tailscale VPN; just add the host's `100.x.y.z` address (or its tailscale name).
-- **Sudo toggle** — per-host switch to wrap every remote call in `sudo -n`, for when the lact daemon socket is root-only.
-- **lact detection** — the app checks that `lact` is actually installed on the host before trying to use it.
-- **GPU list** — see every GPU on the host with its PCI ID, name, and type.
-- **Live stats** — per-GPU polling of clocks, voltage, power, temperatures, VRAM, fan speed, and throttling reasons.
-- **GPU info** — the full `lact cc info`-style breakdown for any GPU.
+- **Single host** — the lab machine is configured on first launch (name, host, port, user, password; password encrypted at rest with Laravel's `encrypted` cast). Edit or forget it from the Actions tab.
+- **Tailscale-friendly** — designed to run over a Tailscale VPN; just use the host's `100.x.y.z` address (or its tailscale name).
+- **Monitor tab** — CPU usage (overall + per core) and load average from two `/proc/stat` samples, memory and swap from `free -b`, temperatures from `sensors -j` (falling back to `/sys/class/thermal`), all in one SSH round trip every 3 seconds.
+- **GPU monitoring** — every GPU from the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon with live VRAM, temperature, power and throttling stats; tap through for the full detail screen (trend charts, meters, complete `lact` info).
+- **Actions tab** — remote commands (start OpenCode, start cosyra, launch Strata, power off) run detached on the host via `nohup`; a full-screen terminal modal streams their log file live, 1 line/second, until an exit sentinel closes the stream.
+- **Sudo toggle** — per-host switch to wrap monitoring calls in `sudo -n`, for when the lact daemon socket is root-only. Actions define their own privileges (poweroff carries its own `sudo -n`).
+- **Strata placeholder** — the Strata monitor card is muted until step 2 wires it up over HTTP.
 
 ## How it works
 
 ```
-Phone ──(Tailscale VPN)──▶ Linux host
+Phone ──(Tailscale VPN)──▶ Linux lab machine
                              │
                              ▼
-                       sshd ──▶ lact cli ...
+                       sshd ──▶ lact cli ... / sensors / systemctl ...
 ```
 
-- **SSH**: [phpseclib](https://github.com/phpseclib/phpseclib) 4 (pure-PHP SSH2) — no shell exec, no external binaries.
-- **Command pattern**: every remote operation is a small command class (`CheckLactInstalledCommand`, `ListGpusCommand`, `GpuInfoCommand`, `GpuStatsCommand`) implementing a shared `RemoteCommand` interface.
-- **Parsing**: dedicated parsers turn `lact` CLI text output into typed DTOs (`Gpu`, `GpuInfo`, `GpuStats`), covered by unit tests with real `lact` output samples.
-- **UI**: NativePHP SuperNative components (`NativeComponent` + `<native:*>` Blade elements) with `#[Poll]` for live stats. SSH work always runs off the render path via `$this->async()`.
+- **SSH**: [phpseclib](https://github.com/phpseclib/phpseclib) 4 (pure-PHP SSH2) — no shell exec, no external binaries. `SshClient::run()` never throws; connection and auth problems come back as a failed `CommandResult`.
+- **Command pattern**: every remote operation is a small command class (`ListGpusCommand`, `GpuStatsCommand`, `SystemStatsCommand`, `RunActionCommand`, `TailActionLogCommand`, …) implementing a shared `RemoteCommand` interface.
+- **Parsing**: dedicated parsers turn remote text output into typed DTOs (`Gpu`, `GpuStats`, `SystemStats`), covered by unit tests with real output samples. `ActionLogParser` splits streamed terminal chunks into complete lines, a held-back partial tail, and the `__HLC_EXIT:<code>` sentinel.
+- **UI**: NativePHP SuperNative components (`NativeComponent` + `<native:*>` Blade elements). The dashboard is a `native:pager` (Monitor | Actions) with `#[Poll]` on the screen component; SSH work always runs off the render path via `$this->async()`.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ Phone ──(Tailscale VPN)──▶ Linux host
 - Node.js (for the NativePHP mobile toolchain)
 - JDK 17
 - Android SDK (for building the APK)
-- A Linux host with [LACT](https://github.com/ilya-zlobintsev/LACT) installed, reachable over SSH
+- A Linux lab machine reachable over SSH, with [LACT](https://github.com/ilya-zlobintsev/LACT) installed for GPU stats
 
 ## Setup
 
@@ -73,15 +73,17 @@ adb install -r -d nativephp/android/app/build/outputs/apk/debug/app-debug.apk
 
 ```
 app/
-├── NativeComponents/   # Screens: Hosts, HostForm, GpuList, GpuDetail
+├── NativeComponents/   # Screens: Dashboard, HostForm, GpuList, GpuDetail
 ├── Ssh/
 │   ├── SshClient.php   # phpseclib SSH2 wrapper (never throws)
 │   └── Commands/       # Command pattern: one class per remote operation
-├── Parsers/            # lact CLI output → DTOs
-├── Data/               # Gpu, GpuInfo, GpuStats (JSON-round-trippable)
+├── Parsers/            # Remote output → DTOs (incl. the action log tail)
+├── Data/               # Gpu, GpuStats, SystemStats, LabActions (JSON-round-trippable)
 └── Models/Host.php     # Encrypted password, sudo flag
 resources/views/native/ # EDGE Blade views for each screen
 ```
+
+The remote action commands live in `app/Data/LabActions.php` — edit the command strings there to point at your real services. The power off action needs passwordless sudo for the SSH user (`NOPASSWD` in sudoers).
 
 ## License
 

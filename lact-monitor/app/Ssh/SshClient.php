@@ -42,10 +42,15 @@ class SshClient
      * Run a command on the remote host. Never throws: connection,
      * authentication and execution problems all come back as a failed
      * {@see CommandResult}.
+     *
+     * $withSudo prefixes `sudo -n` when the host is configured for it.
+     * Remote actions pass false: they define their own privileges (the
+     * poweroff action carries its own `sudo -n`) and a sudo'd wrapper
+     * would write the action log as root, unreadable for the tail poll.
      */
-    public function run(string $command): CommandResult
+    public function run(string $command, bool $withSudo = true): CommandResult
     {
-        if ($this->useSudo) {
+        if ($withSudo && $this->useSudo) {
             // -n: never prompt for a password, fail instead
             $command = 'sudo -n '.$command;
         }

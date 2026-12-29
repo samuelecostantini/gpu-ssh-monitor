@@ -1,4 +1,4 @@
-<native:top-bar title="Lact Monitor" subtitle="GPU monitoring over SSH" />
+<native:top-bar title="Home Lab Companion" subtitle="Your lab machine, in your pocket" />
 
 <native:column class="w-full h-full bg-theme-background">
     @if ($hosts->isEmpty())
