@@ -6,6 +6,7 @@ use App\Data\Gpu;
 use App\Data\GpuStats;
 use App\Data\LabActions;
 use App\Data\SystemStats;
+use App\Models\CustomCommand;
 use App\Models\Host;
 use App\Parsers\ActionLogParser;
 use App\Parsers\GpuListParser;
@@ -13,7 +14,9 @@ use App\Parsers\GpuStatsParser;
 use App\Parsers\SystemStatsParser;
 use App\Ssh\Commands\GpuStatsCommand;
 use App\Ssh\Commands\ListGpusCommand;
+use App\Ssh\Commands\RemoteCommand;
 use App\Ssh\Commands\RunActionCommand;
+use App\Ssh\Commands\RunTmuxCommand;
 use App\Ssh\Commands\SystemStatsCommand;
 use App\Ssh\Commands\TailActionLogCommand;
 use App\Ssh\SshClient;
@@ -28,8 +31,10 @@ use RuntimeException;
  * The home screen: a single lab host behind a Monitor | Actions pager.
  *
  * Monitor polls GPU + system stats every few seconds; Actions starts
- * remote commands detached on the host and streams their log file into
- * a full-screen terminal modal (one tail poll per second while it runs).
+ * remote commands detached on the host — catalog actions via nohup,
+ * user-defined custom commands inside a detached tmux session — and
+ * streams their log file into a full-screen terminal modal (one tail
+ * poll per second while it runs).
  */
 class Dashboard extends NativeComponent
 {
@@ -67,6 +72,18 @@ class Dashboard extends NativeComponent
     /** The action whose terminal modal is open, or null. */
     public ?array $action = null;
 
+    /** @var list<CustomCommand> User-defined one-off commands offered by the Actions tab. */
+    public array $customCommands = [];
+
+    /** Whether the add-custom-command modal is open. */
+    public bool $addingCommand = false;
+
+    public string $commandName = '';
+
+    public string $commandText = '';
+
+    public ?string $commandError = null;
+
     /** 'running' | 'finished' | 'failed' | 'lost' */
     public string $actionStatus = '';
 
@@ -99,6 +116,7 @@ class Dashboard extends NativeComponent
         $this->hostId = $host->id;
         $this->hostName = $host->name;
         $this->hostEndpoint = $host->endpointLabel();
+        $this->customCommands = CustomCommand::orderBy('id')->get()->all();
 
         $this->fetch();
     }
@@ -212,7 +230,100 @@ class Dashboard extends NativeComponent
     {
         $action = LabActions::find($key);
 
-        if ($action === null || $this->hostId === null) {
+        if ($action === null) {
+            return;
+        }
+
+        $this->runInTerminal(
+            $action['label'],
+            static fn (string $logPath): RunActionCommand => new RunActionCommand($action['command'], $logPath),
+        );
+    }
+
+    /**
+     * Open the terminal modal for a user-defined custom command and run
+     * it on the host inside a detached tmux session.
+     */
+    public function openCustomCommand(int $id): void
+    {
+        $command = CustomCommand::find($id);
+
+        if ($command === null) {
+            return;
+        }
+
+        $this->runInTerminal(
+            $command->name,
+            static fn (string $logPath): RunTmuxCommand => new RunTmuxCommand(
+                $command->command,
+                $logPath,
+                'hlc-'.Str::lower(Str::random(12)),
+            ),
+        );
+    }
+
+    /**
+     * Open the add-custom-command modal with a fresh form.
+     */
+    public function startAddCommand(): void
+    {
+        $this->commandName = '';
+        $this->commandText = '';
+        $this->commandError = null;
+        $this->addingCommand = true;
+    }
+
+    public function cancelAddCommand(): void
+    {
+        $this->addingCommand = false;
+    }
+
+    /**
+     * Validate and store the filled-in custom command, then close the
+     * modal so the Actions tab lists it.
+     */
+    public function saveCustomCommand(): void
+    {
+        $name = trim($this->commandName);
+        $command = trim($this->commandText);
+
+        if ($name === '' || $command === '') {
+            $this->commandError = 'Both a name and a command are required.';
+
+            return;
+        }
+
+        CustomCommand::create([
+            'name' => $name,
+            'command' => $command,
+        ]);
+
+        $this->syncCustomCommands();
+        $this->addingCommand = false;
+    }
+
+    public function deleteCustomCommand(int $id): void
+    {
+        CustomCommand::whereKey($id)->delete();
+
+        $this->syncCustomCommands();
+    }
+
+    private function syncCustomCommands(): void
+    {
+        $this->customCommands = CustomCommand::orderBy('id')->get()->all();
+    }
+
+    /**
+     * Reset the terminal modal state for a new run and start $makeStart
+     * on the host. The callable receives the freshly generated log path
+     * so each start command wraps the same command string it was given.
+     *
+     * @param  callable(string): RemoteCommand  $makeStart
+     */
+    private function runInTerminal(string $label, callable $makeStart): void
+    {
+        if ($this->hostId === null) {
             return;
         }
 
@@ -224,7 +335,7 @@ class Dashboard extends NativeComponent
             return;
         }
 
-        $this->action = $action;
+        $this->action = ['label' => $label];
         $this->actionStatus = 'running';
         $this->actionExitCode = 0;
         $this->actionOutput = '';
@@ -235,7 +346,7 @@ class Dashboard extends NativeComponent
         $this->actionLogPath = '/tmp/hlc-action-'.Str::lower(Str::random(12)).'.log';
 
         $client = SshClient::forHost($host);
-        $start = new RunActionCommand($action['command'], $this->actionLogPath);
+        $start = $makeStart($this->actionLogPath);
 
         $this->async(static function () use ($client, $start): array {
             $result = $start->execute($client);

@@ -294,6 +294,34 @@
                             Powering off needs passwordless sudo for the SSH user (NOPASSWD in sudoers).
                         </native:text>
 
+                        {{-- Custom commands --}}
+                        <native:column class="w-full gap-3">
+                            <native:row class="w-full items-center justify-between">
+                                <native:text class="text-lg font-bold text-theme-on-surface">Custom commands</native:text>
+                                <native:button @press="startAddCommand" variant="secondary" size="sm" icon="plus">Add</native:button>
+                            </native:row>
+
+                            @forelse ($customCommands as $custom)
+                                <native:row class="w-full items-center gap-2">
+                                    <native:pressable class="flex-1 rounded-lg bg-theme-surface" @press="openCustomCommand({{ $custom->id }})">
+                                        <native:row class="w-full items-center gap-3 p-4">
+                                            <native:icon :ios="'terminal'" :android="'terminal'" :size="24" class="text-theme-primary" />
+                                            <native:column class="flex-1 gap-0.5">
+                                                <native:text class="text-base font-semibold text-theme-on-surface">{{ $custom->name }}</native:text>
+                                                <native:text class="text-xs text-theme-on-surface-variant">{{ \Illuminate\Support\Str::limit($custom->command, 80) }}</native:text>
+                                            </native:column>
+                                            <native:icon :ios="'chevron.right'" :android="'chevron_right'" :size="14" class="text-theme-on-surface-variant" />
+                                        </native:row>
+                                    </native:pressable>
+                                    <native:button @press="deleteCustomCommand({{ $custom->id }})" variant="secondary" size="sm" :ios="'trash'" :android="'delete'" />
+                                </native:row>
+                            @empty
+                                <native:text class="text-sm text-theme-on-surface-variant">
+                                    No custom commands yet — add one to run it on {{ $hostName }} in a detached tmux session.
+                                </native:text>
+                            @endforelse
+                        </native:column>
+
                         {{-- Host settings --}}
                         <native:column class="w-full gap-3 rounded-lg bg-theme-surface p-4">
                             <native:text class="text-sm font-semibold text-theme-on-surface-variant">Host</native:text>
@@ -339,6 +367,39 @@
                 @foreach ($termLines as $line)
                     <native:text class="font-mono text-xs text-zinc-100">{{ $line }}</native:text>
                 @endforeach
+            </native:scroll-view>
+        </native:column>
+    </native:modal>
+
+    {{-- ─────────────────── Add custom command modal ─────────────────── --}}
+    <native:modal :visible="$addingCommand" transition="fade" @dismiss="cancelAddCommand">
+        <native:column class="w-full h-full bg-theme-background">
+            <native:row class="w-full items-center justify-between gap-3 bg-theme-surface p-4">
+                <native:text class="flex-1 text-base font-bold text-theme-on-surface">New custom command</native:text>
+                <native:button @press="cancelAddCommand" variant="secondary" size="sm">Close</native:button>
+            </native:row>
+
+            <native:scroll-view class="w-full flex-1">
+                <native:column class="w-full gap-4 p-4">
+                    <native:text class="text-sm text-theme-on-surface-variant">
+                        Runs once on {{ $hostName }} in a detached tmux session — its output streams
+                        in the terminal, and closing the terminal never stops it.
+                    </native:text>
+
+                    <native:outlined-text-input class="w-full" label="Name" placeholder="Backup the config"
+                        native:model="commandName" />
+
+                    <native:outlined-text-input class="w-full" label="Command" placeholder="tar -czf /tmp/config.tgz /etc"
+                        multiline native:model="commandText" />
+
+                    @if ($commandError !== null)
+                        <native:text class="text-theme-destructive">{{ $commandError }}</native:text>
+                    @endif
+
+                    <native:button class="w-full" @press="saveCustomCommand" variant="primary" icon="plus">
+                        Add command
+                    </native:button>
+                </native:column>
             </native:scroll-view>
         </native:column>
     </native:modal>
