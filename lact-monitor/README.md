@@ -1,18 +1,20 @@
 # Home Lab Companion
 
-An Android app that keeps your home lab machine in your pocket: live GPU/CPU/RAM/temperature monitoring over SSH, plus one-tap remote actions with their output streaming into a live terminal.
+An Android app that keeps your home lab machine in your pocket: live GPU, Strata and system monitoring over SSH, remote actions with their output streaming into a live terminal, and a native GPU status notification.
 
 Built with [NativePHP Mobile](https://nativephp.com) v4 and the SuperNative EDGE UI — a real Android app written in Laravel, no web view in sight.
 
 ## Features
 
-- **Single host** — the lab machine is configured on first launch (name, host, port, user, password; password encrypted at rest with Laravel's `encrypted` cast). Edit or forget it from the Actions tab.
+- **Single host** — the lab machine is configured on first launch (name, host, port, user, password; password encrypted at rest). Edit or forget it from the Settings tab.
 - **Tailscale-friendly** — designed to run over a Tailscale VPN; just use the host's `100.x.y.z` address (or its tailscale name).
-- **Monitor tab** — CPU usage (overall + per core) and load average from two `/proc/stat` samples, memory and swap from `free -b`, temperatures from `sensors -j` (falling back to `/sys/class/thermal`), all in one SSH round trip every 3 seconds.
-- **GPU monitoring** — every GPU from the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon with live VRAM, temperature, power and throttling stats; tap through for the full detail screen (trend charts, meters, complete `lact` info).
-- **Actions tab** — remote commands (start OpenCode, start cosyra, launch Strata, power off) run detached on the host via `nohup`; a full-screen terminal modal streams their log file live, 1 line/second, until an exit sentinel closes the stream.
-- **Sudo toggle** — per-host switch to wrap monitoring calls in `sudo -n`, for when the lact daemon socket is root-only. Actions define their own privileges (poweroff carries its own `sudo -n`).
-- **Strata placeholder** — the Strata monitor card is muted until step 2 wires it up over HTTP.
+- **Monitor tab** — uptime, CPU, memory, temperatures, GPUs, Strata and OpenCode, all from one script in one SSH round trip every 3 seconds (`LabSnapshotCommand`).
+- **Strata** — status through `strata status --json`, presets through `strata launch --list-presets`. That list contains API keys: `StrataParser` drops them, they never reach the UI or the phone's storage.
+- **GPU monitoring** — every GPU from the [LACT](https://github.com/ilya-zlobintsev/LACT) daemon; wattage and load fall back to sysfs for cards `lact` prints no power line for.
+- **Actions tab** — commands run detached on the host via `nohup` (custom ones in `tmux`); a terminal modal streams their log until an exit sentinel closes it.
+- **Power off** — `systemd-run --user`, then `sudo -n`, then `sudo -S` with the saved password written to stdin, never to an argument list (`PowerOffCommand`).
+- **GPU notification** — a Kotlin foreground service in `nativephp/android/app/src/main/java/com/nativephp/mobile/gpumonitor/`, not a NativePHP plugin. It has its own SSH connection and never boots PHP. `App\Services\GpuStatusNotification` switches it through the `GpuMonitor.*` bridge functions.
+- **Sudo toggle** — per-host switch to run `lact` through `sudo -n`, for when the daemon socket is root-only.
 
 ## How it works
 
@@ -24,9 +26,9 @@ Phone ──(Tailscale VPN)──▶ Linux lab machine
 ```
 
 - **SSH**: [phpseclib](https://github.com/phpseclib/phpseclib) 4 (pure-PHP SSH2) — no shell exec, no external binaries. `SshClient::run()` never throws; connection and auth problems come back as a failed `CommandResult`.
-- **Command pattern**: every remote operation is a small command class (`ListGpusCommand`, `GpuStatsCommand`, `SystemStatsCommand`, `RunActionCommand`, `TailActionLogCommand`, …) implementing a shared `RemoteCommand` interface.
-- **Parsing**: dedicated parsers turn remote text output into typed DTOs (`Gpu`, `GpuStats`, `SystemStats`), covered by unit tests with real output samples. `ActionLogParser` splits streamed terminal chunks into complete lines, a held-back partial tail, and the `__HLC_EXIT:<code>` sentinel.
-- **UI**: NativePHP SuperNative components (`NativeComponent` + `<native:*>` Blade elements). The dashboard is a `native:pager` (Monitor | Actions) with `#[Poll]` on the screen component; SSH work always runs off the render path via `$this->async()`.
+- **Command pattern**: every remote operation is a small command class (`ListGpusCommand`, `GpuStatsCommand`, `LabSnapshotCommand`, `RunActionCommand`, `TailActionLogCommand`, …) implementing a shared `RemoteCommand` interface.
+- **Parsing**: dedicated parsers turn remote text output into typed DTOs (`Gpu`, `GpuStats`, `SystemStats`, `StrataStatus`, `LabSnapshot`), covered by unit tests with real output samples. `ActionLogParser` splits streamed terminal chunks into complete lines, a held-back partial tail, and the `__HLC_EXIT:<code>` sentinel.
+- **UI**: NativePHP SuperNative components (`NativeComponent` + `<native:*>` Blade elements). The dashboard is a `native:pager` (Monitor | Actions | Settings) with `#[Poll]` on the screen component; SSH work always runs off the render path via `$this->async()`.
 
 ## Requirements
 
@@ -73,7 +75,7 @@ adb install -r -d nativephp/android/app/build/outputs/apk/debug/app-debug.apk
 
 ```
 app/
-├── NativeComponents/   # Screens: Dashboard, HostForm, GpuList, GpuDetail
+├── NativeComponents/   # Screens: Dashboard, StrataMonitor, HostForm, GpuList, GpuDetail
 ├── Ssh/
 │   ├── SshClient.php   # phpseclib SSH2 wrapper (never throws)
 │   └── Commands/       # Command pattern: one class per remote operation
@@ -83,7 +85,13 @@ app/
 resources/views/native/ # EDGE Blade views for each screen
 ```
 
-The remote action commands live in `app/Data/LabActions.php` — edit the command strings there to point at your real services. The power off action needs passwordless sudo for the SSH user (`NOPASSWD` in sudoers).
+The remote action commands live in `app/Data/LabActions.php`.
+
+The Kotlin side has its own unit tests:
+
+```bash
+cd nativephp/android && ./gradlew testDebugUnitTest --tests '*gpumonitor*'
+```
 
 ## License
 

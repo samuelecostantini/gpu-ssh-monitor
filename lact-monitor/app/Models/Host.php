@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\StoredPassword;
 use Database\Factories\HostFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -33,7 +34,7 @@ class Host extends Model
     protected function casts(): array
     {
         return [
-            'password' => 'encrypted',
+            'password' => StoredPassword::class,
             'use_sudo' => 'boolean',
             'port' => 'integer',
         ];

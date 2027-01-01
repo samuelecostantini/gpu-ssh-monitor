@@ -3,6 +3,7 @@
 namespace App\NativeComponents;
 
 use App\Models\Host;
+use App\Services\GpuStatusNotification;
 use App\Ssh\Commands\CheckLactInstalledCommand;
 use App\Ssh\SshClient;
 use Illuminate\View\View;
@@ -83,7 +84,10 @@ class HostForm extends NativeComponent
         if ($this->hostId !== null) {
             // Fill + save on the model instance so the encrypted password
             // cast is applied — a query-builder update() would store it raw.
-            Host::whereKey($this->hostId)->firstOrFail()->fill($attributes)->save();
+            $host = Host::whereKey($this->hostId)->firstOrFail();
+            $host->fill($attributes)->save();
+
+            app(GpuStatusNotification::class)->refresh($host);
         } else {
             if (! isset($attributes['password'])) {
                 $this->error = 'Password is required.';
@@ -100,6 +104,7 @@ class HostForm extends NativeComponent
     public function delete(): void
     {
         if ($this->hostId !== null) {
+            app(GpuStatusNotification::class)->disable();
             Host::whereKey($this->hostId)->delete();
         }
 

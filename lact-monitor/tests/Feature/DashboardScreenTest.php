@@ -4,13 +4,18 @@ namespace Tests\Feature;
 
 use App\Data\Gpu;
 use App\Data\GpuStats;
-use App\Data\LabActions;
+use App\Data\LabSnapshot;
+use App\Data\StrataPreset;
+use App\Data\StrataStatus;
 use App\Data\SystemStats;
 use App\Models\Host;
 use App\NativeComponents\Dashboard;
+use App\NativeComponents\StrataMonitor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Native\Mobile\AsyncTask;
 use Native\Mobile\Testing\Native;
+use Native\Mobile\Testing\TestableComponent;
 use Tests\TestCase;
 
 class DashboardScreenTest extends TestCase
@@ -22,6 +27,69 @@ class DashboardScreenTest extends TestCase
         AsyncTask::clearFake();
 
         parent::tearDown();
+    }
+
+    /**
+     * The dashboard for a host nothing listens on, showing $snapshot.
+     */
+    private function dashboard(?LabSnapshot $snapshot = null): TestableComponent
+    {
+        Host::factory()->create([
+            'name' => 'Lab Machine',
+            'host' => '127.0.0.1',
+            'port' => 1,
+            'user' => 'test',
+            'password' => 'test',
+        ]);
+
+        AsyncTask::fake();
+
+        return Native::test(Dashboard::class)
+            ->set('snapshot', $snapshot)
+            ->set('fetchError', null);
+    }
+
+    private function snapshot(string $strataState = StrataStatus::IDLE, string $launch = 'fast-model', ?string $openCodeUrl = null): LabSnapshot
+    {
+        return new LabSnapshot(
+            system: new SystemStats(
+                cpuUsagePercent: 42.0,
+                perCoreUsage: [0 => 50.0, 1 => 33.3],
+                loadAvg: [1.5, 1.25, 0.75],
+                memTotalBytes: 107374182400,
+                memUsedBytes: 53687091200,
+                temps: ['CPU Tctl' => 55.5],
+            ),
+            gpus: [
+                new Gpu(index: 0, pciId: '0000:13:00.0', name: 'Raphael', gpuType: 'Integrated'),
+                new Gpu(index: 1, pciId: '0000:03:00.0', name: 'RX 7900 XTX', gpuType: 'Dedicated'),
+            ],
+            gpuStats: [1 => new GpuStats(
+                powerUsageW: 240.0,
+                powerCapW: 402.0,
+                temperatures: ['edge' => 61, 'junction' => 78, 'mem' => 84],
+                vramUsedMiB: 13980,
+                vramTotalMiB: 24560,
+                busyPercent: 97,
+            )],
+            strata: new StrataStatus(
+                state: $strataState,
+                launch: $launch,
+                model: 'fast-model-q4',
+                context: 131072,
+                lastTokensPerSecond: 77.0,
+                slots: [['state' => 'idle', 'heldTokens' => 26915, 'generated' => null, 'tokensPerSecond' => null]],
+                uptimeSeconds: 3900,
+                totalOutputTokens: 3226,
+            ),
+            presets: [
+                new StrataPreset('Fast Model', 'Q4', 'qwen', 131072),
+                new StrataPreset("It's big", 'Q8', 'qwen', 262144),
+            ],
+            openCodeInstalled: true,
+            openCodeUrl: $openCodeUrl,
+            uptimeSeconds: 7200,
+        );
     }
 
     public function test_it_shows_an_empty_state_when_there_are_no_hosts(): void
@@ -71,132 +139,135 @@ class DashboardScreenTest extends TestCase
 
         Native::test(Dashboard::class)
             ->assertSee('test@127.0.0.1:1')
-            ->assertSee('Cannot reach')
-            ->assertSee('GPU list unavailable.');
+            ->assertSee('Not connected')
+            ->assertSee('Cannot reach');
     }
 
-    public function test_it_renders_the_monitor_tab_after_a_successful_poll(): void
+    public function test_it_shows_strata_the_working_gpu_and_the_system(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
-
-        AsyncTask::fake();
-
-        Native::test(Dashboard::class)
-            ->set('system', new SystemStats(
-                cpuUsagePercent: 42.0,
-                perCoreUsage: [0 => 50.0, 1 => 33.3],
-                loadAvg: [1.5, 1.25, 0.75],
-                memTotalBytes: 107374182400,      // 100 GiB
-                memUsedBytes: 53687091200,        // 50 GiB
-                memAvailableBytes: 42949672960,   // 40 GiB
-                swapTotalBytes: 8589934592,       // 8 GiB
-                swapUsedBytes: 0,
-                temps: ['Tctl' => 55.5, 'Tdie' => 48.2],
-            ))
-            ->set('gpus', [new Gpu(index: 0, pciId: '0000:01:00.0', name: 'AMD Radeon RX 7900 XTX')])
-            ->set('gpuStats', [
-                0 => new GpuStats(
-                    temperatures: ['edge' => 61],
-                    powerUsageW: 120.0,
-                    vramUsedMiB: 4096,
-                    vramTotalMiB: 24576,
-                ),
-            ])
-            ->set('lastUpdated', '12:34:56')
-            ->set('systemError', null)
-            ->assertSee('Live')
-            ->assertSee('12:34:56')
-            ->assertSee('42%')
-            ->assertSee('Core 0')
-            ->assertSee('50%')
-            ->assertSee('33%')
-            ->assertSee('Load 1.50 · 1.25 · 0.75')
-            ->assertSee('100 GiB total')
-            ->assertSee('50 GiB / 100 GiB (40 GiB free)')
-            ->assertSee('0 B / 8 GiB')
-            ->assertSee('Tctl')
-            ->assertSee('55.5°C')
-            ->assertSee('Tdie')
-            ->assertSee('48.2°C')
-            ->assertSee('AMD Radeon RX 7900 XTX')
-            ->assertSee('4096 / 24576 MiB')
-            ->assertSee('61°C · 120W')
-            ->assertSee('0000:01:00.0')
+        $this->dashboard($this->snapshot())
+            ->assertSee('Live · up 2h 0m')
+            ->assertSee('Fast Model')
+            ->assertSee('Ready')
+            ->assertSee('tok/s last')
+            ->assertSee('26.9K / 131.1K')
+            ->assertSee('1h 5m')
+            ->assertSee('RX 7900 XTX')
+            ->assertSee('84°')
+            ->assertSee('13.7 / 24 GiB')
+            ->assertSee('240 / 402 W')
+            ->assertSee('97%')
+            ->assertSee('42% · load 1.50')
+            ->assertSee('50 GiB / 100 GiB')
+            ->assertSee('CPU Tctl')
             ->assertDontSee('Throttled');
     }
 
-    public function test_it_opens_a_terminal_modal_for_an_action(): void
+    public function test_it_offers_to_launch_a_model_when_strata_is_stopped(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
+        $this->dashboard($this->snapshot(StrataStatus::OFFLINE, launch: ''))
+            ->assertSee('Stopped')
+            ->assertSee('Launch a model')
+            ->assertDontSee('tok/s last');
+    }
 
-        AsyncTask::fake();
+    public function test_it_launches_the_picked_preset_directly_when_nothing_runs(): void
+    {
+        $test = $this->dashboard($this->snapshot(StrataStatus::OFFLINE, launch: ''))
+            ->call('selectPreset', 1)
+            ->call('launchStrata')
+            ->assertSee("Strata · It's big")
+            ->assertSee('Could not start'); // no SSH server in tests
 
-        // The fake runs the start command inline, so with no SSH server
-        // listening the action comes back failed and the modal shows it.
-        Native::test(Dashboard::class)
-            ->call('openAction', 'strata')
-            ->assertSee('Launch Strata')
+        $this->assertSame('', $test->get('confirming'));
+    }
+
+    public function test_it_asks_before_replacing_a_running_model(): void
+    {
+        $test = $this->dashboard($this->snapshot())
+            ->call('selectPreset', 1)
+            ->call('launchStrata')
+            ->assertSee("Switch to It's big?");
+
+        $this->assertNull($test->get('action'));
+
+        $test->call('confirmed')->assertSee("Strata · It's big");
+        $this->assertSame('', $test->get('confirming'));
+    }
+
+    public function test_it_does_nothing_when_a_confirmation_is_cancelled(): void
+    {
+        $test = $this->dashboard($this->snapshot())
+            ->call('confirm', 'stop')
+            ->assertSee('Stop Strata?')
+            ->call('cancelConfirm');
+
+        $this->assertNull($test->get('action'));
+        $this->assertSame('', $test->get('confirming'));
+    }
+
+    public function test_it_offers_to_start_opencode_only_while_it_is_stopped(): void
+    {
+        $this->dashboard($this->snapshot(openCodeUrl: 'http://127.0.0.1:4096'))
+            ->assertSee('Running at http://127.0.0.1:4096');
+    }
+
+    public function test_it_opens_a_terminal_for_opencode(): void
+    {
+        $this->dashboard($this->snapshot())
+            ->call('startOpenCode')
+            ->assertSee('OpenCode service')
             ->assertSee('Could not start');
     }
 
-    public function test_it_ignores_an_unknown_action_key(): void
+    public function test_it_powers_off_only_after_confirmation_and_reports_a_failure(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
+        $test = $this->dashboard($this->snapshot())
+            ->call('confirm', 'poweroff')
+            ->assertSee('Power off Lab Machine?');
 
-        AsyncTask::fake();
+        $this->assertSame('', $test->get('powerState'));
 
-        $test = Native::test(Dashboard::class)
-            ->call('openAction', 'not-an-action');
-
-        $this->assertNull($test->get('action'));
+        $test->call('confirmed')->assertSee('Could not power off');
+        $this->assertSame('', $test->get('powerState'));
     }
 
-    public function test_it_marks_a_running_action_lost_when_the_link_drops(): void
+    public function test_it_reports_the_machine_as_off_once_it_stops_answering(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
+        $test = $this->dashboard($this->snapshot())->set('powerState', 'accepted');
+        $test->assertSee('Lab Machine is shutting down…');
 
-        AsyncTask::fake();
+        $test->set('fetchStartedAt', 0)->call('refresh')->assertSee('Lab Machine is powered off.');
+    }
 
-        Native::test(Dashboard::class)
-            ->set('action', LabActions::find('strata'))
+    public function test_it_polls_again_after_a_dropped_result(): void
+    {
+        $test = $this->dashboard($this->snapshot())->set('fetchStartedAt', time())->call('refresh');
+        $this->assertNull($test->get('fetchError'));
+
+        $test->set('fetchStartedAt', time() - 60)->call('refresh');
+        $this->assertNotNull($test->get('fetchError'));
+    }
+
+    public function test_it_gives_up_on_a_terminal_only_after_repeated_failures(): void
+    {
+        $test = $this->dashboard()
+            ->set('action', ['label' => 'Some command'])
             ->set('actionStatus', 'running')
             ->call('pollAction')
-            ->assertSee('Connection lost');
+            ->assertSee('Running…');
+
+        for ($i = 1; $i < Dashboard::TAIL_FAILURE_LIMIT; $i++) {
+            $test->call('pollAction');
+        }
+
+        $test->assertSee('Connection lost')->assertSee('Reconnect');
     }
 
     public function test_it_closes_the_terminal_modal(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
-
-        AsyncTask::fake();
-
-        $test = Native::test(Dashboard::class)
-            ->set('action', LabActions::find('strata'))
+        $test = $this->dashboard()
+            ->set('action', ['label' => 'Some command'])
             ->set('actionStatus', 'finished')
             ->set('actionOutput', "some output\n")
             ->call('closeAction');
@@ -206,40 +277,46 @@ class DashboardScreenTest extends TestCase
         $this->assertSame('', $test->get('actionOutput'));
     }
 
-    public function test_it_switches_to_the_actions_page(): void
+    public function test_it_asks_for_the_password_again_when_it_cannot_be_decrypted(): void
     {
-        Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
-
+        $host = Host::factory()->create();
+        DB::table('hosts')->update(['password' => 'encrypted with a lost key']);
         AsyncTask::fake();
 
-        $test = Native::test(Dashboard::class)
-            ->call('setTab', 1)
-            ->assertSee('Remote actions')
-            ->assertSee('Powering off needs passwordless sudo');
+        Native::test(Dashboard::class)->assertSee('No usable password is saved');
 
-        $this->assertSame(1, $test->get('tab'));
+        $host->refresh()->update(['password' => 'new']);
+        $this->assertSame('new', $host->fresh()->password);
     }
 
     public function test_it_forgets_the_host(): void
     {
-        $host = Host::factory()->create([
-            'host' => '127.0.0.1',
-            'port' => 1,
-            'user' => 'test',
-            'password' => 'test',
-        ]);
-
-        AsyncTask::fake();
-
-        Native::test(Dashboard::class)
-            ->call('forgetHost')
+        $this->dashboard()
+            ->call('confirm', 'forget')
+            ->call('confirmed')
             ->assertSee('No lab host yet');
 
-        $this->assertDatabaseMissing('hosts', ['id' => $host->id]);
+        $this->assertDatabaseCount('hosts', 0);
+    }
+
+    public function test_the_strata_screen_lists_slots_and_recent_requests(): void
+    {
+        $this->dashboard();
+
+        Native::test(StrataMonitor::class, ['id' => (string) Host::first()->id])
+            ->set('fetchError', null)
+            ->set('snapshot', new LabSnapshot(strata: new StrataStatus(
+                state: StrataStatus::GENERATING,
+                model: 'fast-model-q4',
+                context: 131072,
+                tokensPerSecond: 63.4,
+                slots: [['state' => 'generating', 'heldTokens' => 2000, 'generated' => 40, 'tokensPerSecond' => 63.4]],
+                recent: [['time' => time() - 120, 'promptTokens' => 26608, 'outputTokens' => 308, 'duration' => 4.4, 'tokensPerSecond' => 77.0, 'finish' => 'stop']],
+            )))
+            ->assertSee('Generating')
+            ->assertSee('tokens per second')
+            ->assertSee('Slot 1 · generating at 63 tok/s')
+            ->assertSee('26.6K in, 308 out')
+            ->assertSee('77 tok/s');
     }
 }

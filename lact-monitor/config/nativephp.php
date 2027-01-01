@@ -176,6 +176,11 @@ return [
         // 'NSCameraUsageDescription' => 'Used to take a profile photo.',
         // 'NSMicrophoneUsageDescription' => 'Used to record audio with your videos.',
         // 'NSPhotoLibraryUsageDescription' => 'Used to select photos for your post.',
+
+        // Keeps POST_NOTIFICATIONS in the Android manifest, which the build
+        // strips otherwise. For the native GPU status notification; nothing
+        // here uses push messaging.
+        'push_notifications' => true,
     ],
 
     /*
@@ -333,6 +338,17 @@ return [
         'storage/framework/cache',
         'storage/framework/testing',
         'storage/logs/laravel.log',
+        'storage/app/private',
+        // Agent tooling, useless on the device.
+        '.agents',
+        '.codex',
+        '.factory',
+        '.grok',
+        '.pi',
+        '.mcp.json',
+        'boost.json',
+        'opencode.json',
+        '.phpunit.result.cache',
     ],
 
     /*

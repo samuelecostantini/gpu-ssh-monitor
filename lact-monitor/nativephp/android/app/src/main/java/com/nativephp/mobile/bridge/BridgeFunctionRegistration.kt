@@ -13,6 +13,7 @@ import com.nativephp.mobile.bridge.functions.SystemFunctions
 import com.nativephp.mobile.bridge.functions.UIFunctions
 import com.nativephp.mobile.bridge.plugins.registerContextOnlyBridgeFunctions
 import com.nativephp.mobile.bridge.plugins.registerPluginBridgeFunctions
+import com.nativephp.mobile.gpumonitor.GpuMonitorFunctions
 
 /**
  * Register all bridge functions with the registry
@@ -37,6 +38,12 @@ fun registerBridgeFunctions(activity: FragmentActivity, context: Context) {
     registry.register("File.Copy", FileFunctions.Copy(activity))
 
     registry.register("UI.SetBackground", UIFunctions.SetBackground(activity))
+
+    // GpuMonitor.*: this app's own GPU notification. Start may have to show
+    // the permission prompt, so it needs the Activity.
+    registry.register("GpuMonitor.Start", GpuMonitorFunctions.Start(activity))
+    registry.register("GpuMonitor.Stop", GpuMonitorFunctions.Stop(context))
+    registry.register("GpuMonitor.Status", GpuMonitorFunctions.Status(context))
 
     // Register plugin bridge functions
     registerPluginBridgeFunctions(activity, context)

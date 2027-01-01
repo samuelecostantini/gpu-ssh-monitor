@@ -2,79 +2,51 @@
 
 namespace App\Data;
 
+use App\Ssh\Commands\PowerOffCommand;
 use App\Ssh\Commands\RunActionCommand;
 
 /**
- * The catalog of remote actions the Actions tab offers.
+ * The commands behind the Actions tab.
  *
- * Each action is a plain shell command run detached on the lab machine
- * (see {@see RunActionCommand}); its output streams
- * into the terminal modal. Edit the `command` strings here to point at
- * the real services — the placeholders below are deliberate stand-ins.
- *
- * `poweroff` needs passwordless sudo for the SSH user:
- *   samuele ALL=(ALL) NOPASSWD: /usr/bin/systemctl poweroff
- * in /etc/sudoers.d. Without it `sudo -n` fails fast and the modal
- * shows the error instead of powering the machine off.
+ * Each one is a shell command run detached on the lab machine (see
+ * {@see RunActionCommand}) while its output streams into the terminal
+ * modal. Powering off is separate, in {@see PowerOffCommand}, because it
+ * may need the password and ends the connection.
  */
 final class LabActions
 {
     /**
-     * @return list<array{key: string, label: string, description: string, ios: string, android: string, command: string, destructive: bool}>
+     * Start a saved Strata preset and return once it serves. With $replace
+     * a model that is already running is stopped first; without it Strata
+     * refuses rather than interrupting answers in progress.
      */
-    public static function all(): array
+    public static function launchStrata(string $preset, bool $replace = false): string
     {
-        return [
-            [
-                'key' => 'strata',
-                'label' => 'Launch Strata',
-                'description' => 'Placeholder — the real launch command arrives with step 2.',
-                'ios' => 'sparkles',
-                'android' => 'auto_awesome',
-                'command' => 'echo "Strata is not wired up yet — set the real command in app/Data/LabActions.php"',
-                'destructive' => false,
-            ],
-            [
-                'key' => 'opencode',
-                'label' => 'Start OpenCode service',
-                'description' => 'systemctl --user start opencode',
-                'ios' => 'terminal',
-                'android' => 'terminal',
-                'command' => 'systemctl --user start opencode',
-                'destructive' => false,
-            ],
-            [
-                'key' => 'poweroff',
-                'label' => 'Power off the lab machine',
-                'description' => 'sudo -n systemctl poweroff — the stream ends when the link drops.',
-                'ios' => 'power',
-                'android' => 'power',
-                'command' => 'sudo -n systemctl poweroff',
-                'destructive' => true,
-            ],
-            [
-                'key' => 'cosyra',
-                'label' => 'Start cosyra remote',
-                'description' => 'Placeholder — adjust the command in app/Data/LabActions.php.',
-                'ios' => 'desktopcomputer',
-                'android' => 'desktop_windows',
-                'command' => 'systemctl --user start cosyra',
-                'destructive' => false,
-            ],
-        ];
+        return 'strata launch --preset '.escapeshellarg($preset).' --no-tui'.($replace ? ' --restart' : '');
+    }
+
+    public static function stopStrata(): string
+    {
+        return 'strata launch --stop';
     }
 
     /**
-     * @return array{key: string, label: string, description: string, ios: string, android: string, command: string, destructive: bool}|null
+     * Start the OpenCode background service, leaving a running one alone:
+     * another OpenCode version may own it and have sessions open.
      */
-    public static function find(string $key): ?array
+    public static function startOpenCode(): string
     {
-        foreach (self::all() as $action) {
-            if ($action['key'] === $key) {
-                return $action;
-            }
-        }
+        return <<<'SH'
+url=$(opencode service status 2>/dev/null)
+case "$url" in
+  http*) echo "OpenCode is already running at $url" ;;
+  *) opencode service start && echo "OpenCode: $(opencode service status)" ;;
+esac
+SH;
+    }
 
-        return null;
+    public static function startCosyra(): string
+    {
+        return 'systemctl --user start cosyra-remote && echo "cosyra-remote: $(systemctl --user is-active cosyra-remote)"';
     }
 }

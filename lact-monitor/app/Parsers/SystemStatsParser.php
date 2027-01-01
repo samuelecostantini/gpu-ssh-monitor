@@ -3,10 +3,10 @@
 namespace App\Parsers;
 
 use App\Data\SystemStats;
-use App\Ssh\Commands\SystemStatsCommand;
+use App\Ssh\Commands\LabSnapshotCommand;
 
 /**
- * Parses the sectioned output of {@see SystemStatsCommand}
+ * Parses the sectioned output of {@see LabSnapshotCommand}
  * into a {@see SystemStats}.
  *
  * The command emits one `__HLC_SECTION <name>` marker line before each
@@ -21,7 +21,7 @@ class SystemStatsParser
 {
     public function parse(string $output): SystemStats
     {
-        $sections = $this->splitSections($output);
+        $sections = SectionParser::split($output);
 
         $cpu = $this->parseCpu($sections['cpu1'] ?? '', $sections['cpu2'] ?? '');
         $load = $this->parseLoadAvg($sections['load'] ?? '');
@@ -39,29 +39,6 @@ class SystemStatsParser
             swapUsedBytes: $mem['swapUsed'],
             temps: $temps,
         );
-    }
-
-    /**
-     * Split the output on the `__HLC_SECTION <name>` marker lines.
-     *
-     * @return array<string, string>
-     */
-    private function splitSections(string $output): array
-    {
-        $parts = preg_split('/^__HLC_SECTION (\w+)$/m', $output, -1, PREG_SPLIT_DELIM_CAPTURE);
-
-        if ($parts === false) {
-            return [];
-        }
-
-        $sections = [];
-
-        // $parts alternates: [pre-body, name, body, name, body, ...]
-        for ($i = 1; $i < count($parts); $i += 2) {
-            $sections[$parts[$i]] = trim((string) $parts[$i + 1]);
-        }
-
-        return $sections;
     }
 
     /**
@@ -184,6 +161,9 @@ class SystemStatsParser
     }
 
     /**
+     * `sensors -j` nests the readings as chip => feature => {tempN_input}.
+     * GPU chips are left out: the GPU cards already show those sensors.
+     *
      * @return array<string, float>
      */
     private function parseSensorsJson(string $json): array
@@ -195,34 +175,60 @@ class SystemStatsParser
         }
 
         $temps = [];
+        $chipCounts = [];
 
-        foreach ($decoded as $chip => $readings) {
-            if (! is_array($readings)) {
+        foreach ($decoded as $chip => $features) {
+            $driver = explode('-', (string) $chip)[0];
+
+            if (! is_array($features) || in_array($driver, ['amdgpu', 'nouveau', 'radeon'], true)) {
                 continue;
             }
 
-            // "k10temp-pci-00ab" -> "k10temp"
-            $chipName = str_contains((string) $chip, '-')
-                ? explode('-', (string) $chip)[0]
-                : (string) $chip;
+            $chipLabel = match ($driver) {
+                'k10temp', 'coretemp', 'zenpower' => 'CPU',
+                'nvme' => 'NVMe',
+                'acpitz' => 'ACPI',
+                'gigabyte_wmi', 'asus_wmi_sensors', 'nct6775', 'nct6798', 'it8688' => 'Board',
+                default => $driver,
+            };
+            $chipCounts[$chipLabel] = ($chipCounts[$chipLabel] ?? 0) + 1;
 
-            $sensorCount = 0;
+            if ($chipCounts[$chipLabel] > 1) {
+                $chipLabel .= ' '.$chipCounts[$chipLabel];
+            }
 
-            foreach ($readings as $key => $value) {
-                if (! is_numeric($value) || preg_match('/^temp(\d+)_input$/', (string) $key, $m) !== 1) {
+            foreach ($features as $feature => $readings) {
+                $celsius = is_array($readings) ? $this->temperatureInput($readings) : null;
+
+                if ($celsius === null || ($driver === 'nvme' && $feature !== 'Composite')) {
                     continue;
                 }
 
-                $sensorCount++;
-                $label = isset($readings['temp'.$m[1].'_label']) && is_string($readings['temp'.$m[1].'_label'])
-                    ? $readings['temp'.$m[1].'_label']
-                    : ($sensorCount > 1 ? $chipName.' '.$m[1] : $chipName);
+                $name = match (true) {
+                    $feature === 'Composite' => '',
+                    preg_match('/^temp(\d+)$/', (string) $feature, $m) === 1 => ' #'.$m[1],
+                    default => ' '.$feature,
+                };
 
-                $temps[$label] = round((float) $value, 1);
+                $temps[$chipLabel.$name] = round($celsius, 1);
             }
         }
 
         return $temps;
+    }
+
+    /**
+     * @param  array<string, mixed>  $readings
+     */
+    private function temperatureInput(array $readings): ?float
+    {
+        foreach ($readings as $key => $value) {
+            if (is_numeric($value) && $value > 0 && preg_match('/^temp\d+_input$/', (string) $key) === 1) {
+                return (float) $value;
+            }
+        }
+
+        return null;
     }
 
     /**

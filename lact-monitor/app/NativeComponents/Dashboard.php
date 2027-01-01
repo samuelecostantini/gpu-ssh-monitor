@@ -2,47 +2,53 @@
 
 namespace App\NativeComponents;
 
-use App\Data\Gpu;
-use App\Data\GpuStats;
 use App\Data\LabActions;
-use App\Data\SystemStats;
+use App\Data\LabSnapshot;
+use App\Data\StrataPreset;
+use App\Data\StrataStatus;
 use App\Models\CustomCommand;
 use App\Models\Host;
+use App\NativeComponents\Concerns\PollsLabSnapshot;
 use App\Parsers\ActionLogParser;
-use App\Parsers\GpuListParser;
-use App\Parsers\GpuStatsParser;
-use App\Parsers\SystemStatsParser;
-use App\Ssh\Commands\GpuStatsCommand;
-use App\Ssh\Commands\ListGpusCommand;
+use App\Services\GpuStatusNotification;
+use App\Ssh\Commands\PowerOffCommand;
 use App\Ssh\Commands\RemoteCommand;
 use App\Ssh\Commands\RunActionCommand;
 use App\Ssh\Commands\RunTmuxCommand;
-use App\Ssh\Commands\SystemStatsCommand;
 use App\Ssh\Commands\TailActionLogCommand;
 use App\Ssh\SshClient;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Native\Mobile\Attributes\Poll;
 use Native\Mobile\Edge\NativeComponent;
-use RuntimeException;
 
 /**
- * The home screen: a single lab host behind a Monitor | Actions pager.
+ * The home screen: one lab host behind a Monitor | Actions | Settings pager.
  *
- * Monitor polls GPU + system stats every few seconds; Actions starts
- * remote commands detached on the host — catalog actions via nohup,
- * user-defined custom commands inside a detached tmux session — and
- * streams their log file into a full-screen terminal modal (one tail
- * poll per second while it runs).
+ * Monitor shows the inference server, the GPU and the system, refreshed
+ * every few seconds. Actions launches Strata presets, starts services and
+ * powers the machine off. Commands run detached on the host and stream
+ * their log file into a full-screen terminal modal, so closing the modal
+ * (or the app) never stops them.
  */
 class Dashboard extends NativeComponent
 {
+    use PollsLabSnapshot;
+
+    public const TAB_MONITOR = 0;
+
+    public const TAB_ACTIONS = 1;
+
+    public const TAB_SETTINGS = 2;
+
     /** Bytes of action output kept before the buffer is truncated. */
     public const OUTPUT_LIMIT = 131072;
 
     /** Lines the terminal modal renders (the newest ones). */
     public const LINE_LIMIT = 400;
+
+    /** Tail polls that may fail in a row before the run counts as lost. */
+    public const TAIL_FAILURE_LIMIT = 5;
 
     public ?int $hostId = null;
 
@@ -52,22 +58,28 @@ class Dashboard extends NativeComponent
 
     public bool $noHost = false;
 
-    /** Pager page: 0 = Monitor, 1 = Actions. */
-    public int $tab = 0;
+    public int $tab = self::TAB_MONITOR;
 
-    public ?SystemStats $system = null;
+    /** @var list<array{t: int, v: float}> */
+    public array $gpuTempHistory = [];
 
-    public ?string $systemError = null;
+    /** @var list<array{t: int, v: float}> */
+    public array $speedHistory = [];
 
-    public bool $systemInFlight = false;
+    /** Name of the Strata preset picked on the Actions tab. */
+    public string $selectedPreset = '';
 
-    public ?string $lastUpdated = null;
+    /** What the confirmation sheet asks about: 'launch' | 'stop' | 'poweroff' | 'forget', '' when closed. */
+    public string $confirming = '';
 
-    /** @var list<Gpu> */
-    public array $gpus = [];
+    /** '' | 'requested' | 'accepted' | 'off' */
+    public string $powerState = '';
 
-    /** @var array<int, GpuStats> keyed by GPU index */
-    public array $gpuStats = [];
+    public ?string $powerError = null;
+
+    public bool $notificationAvailable = false;
+
+    public bool $notificationEnabled = false;
 
     /** The action whose terminal modal is open, or null. */
     public ?array $action = null;
@@ -99,144 +111,261 @@ class Dashboard extends NativeComponent
 
     public ?string $actionError = null;
 
-    public bool $actionInFlight = false;
+    /** Unix time the running tail poll started, 0 when none runs. */
+    public int $actionPollStartedAt = 0;
+
+    /** Tail polls that failed in a row. */
+    public int $actionFailures = 0;
 
     public string $actionLogPath = '';
 
     public function mount(): void
     {
-        $host = Host::orderBy('id')->first();
-
-        if ($host === null) {
-            $this->noHost = true;
-
-            return;
-        }
-
-        $this->hostId = $host->id;
-        $this->hostName = $host->name;
-        $this->hostEndpoint = $host->endpointLabel();
         $this->customCommands = CustomCommand::orderBy('id')->get()->all();
-
-        $this->fetch();
+        $this->syncNotificationState();
+        $this->refresh();
     }
 
-    public function retry(): void
+    /**
+     * Back from another screen: polls that finished meanwhile were dropped,
+     * and the host or the notification may have changed.
+     */
+    public function onResume(): void
     {
-        $this->fetch();
+        $this->fetchStartedAt = 0;
+        $this->actionPollStartedAt = 0;
+        $this->syncNotificationState();
+        $this->refresh();
     }
 
     public function setTab(int $page): void
     {
         $this->tab = $page;
+
+        if ($page === self::TAB_SETTINGS) {
+            $this->syncNotificationState();
+        }
     }
 
-    /**
-     * Re-poll the live stats. Dispatches background work, so the render
-     * loop is never blocked by SSH latency.
-     */
     #[Poll(3000)]
     public function refresh(): void
     {
-        $this->fetch();
+        $host = $this->host();
+
+        if ($host !== null) {
+            $this->fetchSnapshot($host);
+        }
     }
 
-    private function fetch(): void
+    /**
+     * The monitored host, syncing the labels the screen shows for it.
+     */
+    private function host(): ?Host
     {
-        if ($this->systemInFlight || $this->hostId === null) {
+        $host = Host::orderBy('id')->first();
+
+        $this->noHost = $host === null;
+        $this->hostId = $host?->id;
+        $this->hostName = $host?->name ?? '';
+        $this->hostEndpoint = $host?->endpointLabel() ?? '';
+
+        return $host;
+    }
+
+    protected function snapshotReceived(LabSnapshot $snapshot): void
+    {
+        $this->gpuTempHistory = $this->withSample($this->gpuTempHistory, $snapshot->primaryStats()?->hottest());
+        $this->speedHistory = $this->withSample($this->speedHistory, $snapshot->strata->tokensPerSecond ?? 0);
+
+        // The machine still answers for a few seconds while it shuts down;
+        // only an answer after it went silent means it is back.
+        if ($this->powerState === 'off') {
+            $this->powerState = '';
+        }
+
+        // The user may have answered the permission prompt meanwhile, or
+        // turned the notification off from the shade.
+        if ($this->tab === self::TAB_SETTINGS) {
+            $this->syncNotificationState();
+        }
+
+        if ($this->selectedPreset() === null) {
+            $this->selectedPreset = $this->runningPreset()?->name ?? $snapshot->presets[0]->name ?? '';
+        }
+    }
+
+    protected function snapshotFailed(): void
+    {
+        if ($this->powerState === 'accepted') {
+            $this->powerState = 'off';
+        }
+    }
+
+    public function strata(): StrataStatus
+    {
+        return $this->snapshot?->strata ?? new StrataStatus;
+    }
+
+    public function runningPreset(): ?StrataPreset
+    {
+        $strata = $this->strata();
+
+        foreach ($strata->isUp() ? $this->snapshot->presets : [] as $preset) {
+            if ($preset->slug() === $strata->launch) {
+                return $preset;
+            }
+        }
+
+        return null;
+    }
+
+    public function selectedPreset(): ?StrataPreset
+    {
+        foreach ($this->snapshot?->presets ?? [] as $preset) {
+            if ($preset->name === $this->selectedPreset) {
+                return $preset;
+            }
+        }
+
+        return null;
+    }
+
+    public function selectPreset(int $index): void
+    {
+        $this->selectedPreset = $this->snapshot?->presets[$index]->name ?? $this->selectedPreset;
+    }
+
+    /**
+     * Launch the picked preset, asking first when that replaces a model
+     * that is already up.
+     */
+    public function launchStrata(): void
+    {
+        if ($this->selectedPreset() === null) {
             return;
         }
 
-        $host = Host::find($this->hostId);
+        if ($this->strata()->isUp()) {
+            $this->confirming = 'launch';
+
+            return;
+        }
+
+        $this->startStrata(replace: false);
+    }
+
+    private function startStrata(bool $replace): void
+    {
+        $preset = $this->selectedPreset();
+
+        if ($preset !== null) {
+            $this->runAction('Strata · '.$preset->name, LabActions::launchStrata($preset->name, $replace));
+        }
+    }
+
+    public function startOpenCode(): void
+    {
+        $this->runAction('OpenCode service', LabActions::startOpenCode());
+    }
+
+    public function startCosyra(): void
+    {
+        $this->runAction('Cosyra remote', LabActions::startCosyra());
+    }
+
+    /**
+     * Ask before doing something that interrupts work on the host.
+     */
+    public function confirm(string $what): void
+    {
+        $this->powerError = null;
+        $this->confirming = $what;
+    }
+
+    public function cancelConfirm(): void
+    {
+        $this->confirming = '';
+    }
+
+    public function confirmed(): void
+    {
+        $what = $this->confirming;
+        $this->confirming = '';
+
+        match ($what) {
+            'launch' => $this->startStrata(replace: true),
+            'stop' => $this->runAction('Stop Strata', LabActions::stopStrata()),
+            'poweroff' => $this->powerOff(),
+            'forget' => $this->forgetHost(),
+            default => null,
+        };
+    }
+
+    private function powerOff(): void
+    {
+        $host = $this->host();
 
         if ($host === null) {
-            $this->noHost = true;
-
             return;
         }
 
-        $this->hostName = $host->name;
-        $this->hostEndpoint = $host->endpointLabel();
-        $this->systemInFlight = true;
-        $this->systemError = null;
+        $this->powerState = 'requested';
+        $this->powerError = null;
 
         $client = SshClient::forHost($host);
 
         $this->async(static function () use ($client): array {
-            $gpuResult = (new ListGpusCommand)->execute($client);
+            $result = (new PowerOffCommand)->execute($client);
 
-            if (! $gpuResult->successful()) {
-                throw new RuntimeException(
-                    $gpuResult->error ?? 'lact cli list-gpus failed (exit '.$gpuResult->exitCode.'): '.$gpuResult->trimmedOutput()
-                );
-            }
-
-            $gpus = (new GpuListParser)->parse($gpuResult->output);
-
-            $systemResult = (new SystemStatsCommand)->execute($client);
-            $system = $systemResult->successful()
-                ? (new SystemStatsParser)->parse($systemResult->output)
-                : null;
-
-            $gpuStats = [];
-
-            foreach ($gpus as $gpu) {
-                $statsResult = (new GpuStatsCommand($gpu->index))->execute($client);
-
-                if ($statsResult->successful()) {
-                    $gpuStats[$gpu->index] = (new GpuStatsParser)->parse($statsResult->output)->toArray();
-                }
-            }
-
-            // Async results survive the trip back as JSON-normalized arrays,
-            // so hand back plain data and rebuild the DTOs in finished().
             return [
-                'gpus' => array_map(static fn (Gpu $gpu): array => $gpu->toArray(), $gpus),
-                'system' => $system?->toArray(),
-                'gpuStats' => $gpuStats,
+                'accepted' => PowerOffCommand::accepted($result),
+                'error' => $result->error ?? $result->trimmedOutput(),
             ];
         })
-            ->timeout(30)
+            ->timeout(40)
             ->finished(function (array $payload): void {
-                $this->gpus = array_map(Gpu::fromArray(...), $payload['gpus']);
-                $this->system = isset($payload['system']) && is_array($payload['system'])
-                    ? SystemStats::fromArray($payload['system'])
-                    : null;
-
-                $this->gpuStats = [];
-
-                foreach ($payload['gpuStats'] as $index => $stats) {
-                    $this->gpuStats[(int) $index] = GpuStats::fromArray($stats);
-                }
-
-                $this->lastUpdated = now()->format('H:i:s');
-                $this->systemInFlight = false;
+                $this->powerState = $payload['accepted'] ? 'accepted' : '';
+                $this->powerError = $payload['accepted'] ? null : 'Could not power off: '.$payload['error'];
             })
             ->failed(function (\Throwable $e): void {
-                // Keep the last good readings on screen; only surface the
-                // error once, so a flaky link doesn't flicker the whole view.
-                Log::warning('Dashboard fetch failed', ['host' => $this->hostId, 'error' => $e->getMessage()]);
-                $this->systemError ??= $e->getMessage();
-                $this->systemInFlight = false;
+                $this->powerState = '';
+                $this->powerError = 'Could not power off: '.$e->getMessage();
             });
     }
 
     /**
-     * Open the terminal modal for one catalog action and start it on the
-     * host, detached: the SSH session returns at once and the modal then
-     * polls the action's log file until the exit sentinel shows up.
+     * Switch the permanent GPU notification on or off.
      */
-    public function openAction(string $key): void
+    public function toggleNotification(bool $enabled): void
     {
-        $action = LabActions::find($key);
+        $notification = app(GpuStatusNotification::class);
+        $host = $this->host();
 
-        if ($action === null) {
-            return;
+        if ($enabled && $host !== null) {
+            $notification->enable($host);
+        } else {
+            $notification->disable();
         }
 
+        $this->notificationEnabled = $enabled && $host !== null;
+    }
+
+    private function syncNotificationState(): void
+    {
+        $notification = app(GpuStatusNotification::class);
+
+        $this->notificationAvailable = $notification->isAvailable();
+        $this->notificationEnabled = $notification->isEnabled();
+    }
+
+    /**
+     * Open the terminal modal for a catalog command and run it detached.
+     */
+    private function runAction(string $label, string $command): void
+    {
         $this->runInTerminal(
-            $action['label'],
-            static fn (string $logPath): RunActionCommand => new RunActionCommand($action['command'], $logPath),
+            $label,
+            static fn (string $logPath): RunActionCommand => new RunActionCommand($command, $logPath),
         );
     }
 
@@ -323,15 +452,9 @@ class Dashboard extends NativeComponent
      */
     private function runInTerminal(string $label, callable $makeStart): void
     {
-        if ($this->hostId === null) {
-            return;
-        }
-
-        $host = Host::find($this->hostId);
+        $host = $this->host();
 
         if ($host === null) {
-            $this->noHost = true;
-
             return;
         }
 
@@ -342,7 +465,8 @@ class Dashboard extends NativeComponent
         $this->actionOffset = 0;
         $this->actionUpdate = 0;
         $this->actionError = null;
-        $this->actionInFlight = false;
+        $this->actionPollStartedAt = 0;
+        $this->actionFailures = 0;
         $this->actionLogPath = '/tmp/hlc-action-'.Str::lower(Str::random(12)).'.log';
 
         $client = SshClient::forHost($host);
@@ -376,11 +500,11 @@ class Dashboard extends NativeComponent
     #[Poll(1000)]
     public function pollAction(): void
     {
-        if ($this->action === null || $this->actionStatus !== 'running' || $this->actionInFlight) {
+        if ($this->action === null || $this->actionStatus !== 'running' || time() - $this->actionPollStartedAt < 12) {
             return;
         }
 
-        $host = Host::find($this->hostId);
+        $host = $this->host();
 
         if ($host === null) {
             $this->actionStatus = 'failed';
@@ -389,54 +513,88 @@ class Dashboard extends NativeComponent
             return;
         }
 
-        $this->actionInFlight = true;
+        $this->actionPollStartedAt = time();
 
         $client = SshClient::forHost($host);
-        $tail = new TailActionLogCommand($this->actionLogPath, $this->actionOffset);
+        $logPath = $this->actionLogPath;
+        $offset = $this->actionOffset;
 
-        $this->async(static function () use ($client, $tail): array {
-            $result = $tail->execute($client);
+        $this->async(static function () use ($client, $logPath, $offset): array {
+            $result = (new TailActionLogCommand($logPath, $offset))->execute($client);
 
             return [
+                'logPath' => $logPath,
+                'offset' => $offset,
                 'error' => $result->error,
                 'output' => $result->output,
             ];
         })
             ->timeout(30)
             ->finished(function (array $payload): void {
-                $this->actionInFlight = false;
+                // A late answer to a poll that was given up on, or to a
+                // previous run: its bytes are already shown, or not wanted.
+                if ($payload['logPath'] !== $this->actionLogPath || $payload['offset'] !== $this->actionOffset) {
+                    return;
+                }
+
+                $this->actionPollStartedAt = 0;
 
                 if ($payload['error'] !== null) {
-                    // The link dropped mid-run — for the poweroff action
-                    // that is the expected ending.
-                    $this->actionStatus = 'lost';
+                    $this->tailFailed();
 
                     return;
                 }
 
-                $consumed = ActionLogParser::consume($payload['output']);
-
-                if ($consumed['content'] !== '') {
-                    $this->actionOutput .= $consumed['content'];
-
-                    if (strlen($this->actionOutput) > self::OUTPUT_LIMIT) {
-                        $this->actionOutput = "…(earlier output truncated)…\n"
-                            .substr($this->actionOutput, -intdiv(self::OUTPUT_LIMIT, 2));
-                    }
-                }
-
-                $this->actionOffset += strlen($consumed['content']);
-
-                if ($consumed['exitCode'] !== null) {
-                    $this->actionStatus = 'finished';
-                    $this->actionExitCode = $consumed['exitCode'];
-                }
-
-                $this->actionUpdate++;
+                $this->actionFailures = 0;
+                $this->appendOutput($payload['output']);
             })
             ->failed(function (\Throwable $e): void {
-                $this->actionInFlight = false;
+                $this->actionPollStartedAt = 0;
+                $this->tailFailed();
             });
+    }
+
+    /**
+     * A single failed poll is normal on a phone; several in a row are not.
+     */
+    private function tailFailed(): void
+    {
+        if (++$this->actionFailures >= self::TAIL_FAILURE_LIMIT) {
+            $this->actionStatus = 'lost';
+        }
+    }
+
+    /**
+     * Pick a lost stream up again where it stopped.
+     */
+    public function reconnectAction(): void
+    {
+        $this->actionFailures = 0;
+        $this->actionPollStartedAt = 0;
+        $this->actionStatus = 'running';
+    }
+
+    private function appendOutput(string $output): void
+    {
+        $consumed = ActionLogParser::consume($output);
+
+        if ($consumed['content'] !== '') {
+            $this->actionOutput .= $consumed['content'];
+
+            if (strlen($this->actionOutput) > self::OUTPUT_LIMIT) {
+                $this->actionOutput = "…(earlier output truncated)…\n"
+                    .substr($this->actionOutput, -intdiv(self::OUTPUT_LIMIT, 2));
+            }
+        }
+
+        $this->actionOffset += strlen($consumed['content']);
+
+        if ($consumed['exitCode'] !== null) {
+            $this->actionStatus = 'finished';
+            $this->actionExitCode = $consumed['exitCode'];
+        }
+
+        $this->actionUpdate++;
     }
 
     public function closeAction(): void
@@ -446,26 +604,26 @@ class Dashboard extends NativeComponent
         $this->actionOutput = '';
         $this->actionOffset = 0;
         $this->actionError = null;
-        $this->actionInFlight = false;
+        $this->actionLogPath = '';
     }
 
-    public function forgetHost(): void
+    private function forgetHost(): void
     {
-        if ($this->hostId !== null) {
-            Host::whereKey($this->hostId)->delete();
-        }
+        app(GpuStatusNotification::class)->disable();
+        Host::whereKey($this->hostId)->delete();
 
-        $this->hostId = null;
-        $this->hostName = '';
-        $this->hostEndpoint = '';
-        $this->noHost = true;
-        $this->tab = 0;
-        $this->system = null;
-        $this->systemError = null;
-        $this->gpus = [];
-        $this->gpuStats = [];
+        $this->snapshot = null;
+        $this->fetchError = null;
         $this->lastUpdated = null;
+        $this->fetchStartedAt = 0;
+        $this->gpuTempHistory = [];
+        $this->speedHistory = [];
+        $this->selectedPreset = '';
+        $this->powerState = '';
+        $this->tab = self::TAB_MONITOR;
+        $this->notificationEnabled = false;
         $this->closeAction();
+        $this->host();
     }
 
     public function render(): View

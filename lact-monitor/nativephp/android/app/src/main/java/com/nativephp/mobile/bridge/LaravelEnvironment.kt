@@ -975,6 +975,8 @@ class LaravelEnvironment(private val context: Context) {
                 "NATIVEPHP_RUNNING" to "true",
                 "NATIVEPHP_PLATFORM" to "android",
                 "NATIVEPHP_OS_VERSION" to android.os.Build.VERSION.RELEASE,
+                // Applied by AppServiceProvider, so times show in the phone's zone.
+                "DEVICE_TIMEZONE" to java.util.TimeZone.getDefault().id,
                 "NATIVEPHP_TEMPDIR" to context.cacheDir.absolutePath
             )
 

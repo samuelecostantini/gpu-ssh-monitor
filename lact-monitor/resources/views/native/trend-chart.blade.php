@@ -18,7 +18,7 @@
                 <native:row class="w-full items-center gap-2">
                     <native:circle :width="10" :height="10" :bg="$entry['color']" />
                     <native:text class="flex-1 text-sm text-theme-on-surface-variant">{{ $entry['name'] }}</native:text>
-                    <native:text class="text-lg font-bold" :color="$entry['color']">{{ $entry['value'] }}</native:text>
+                    <native:text class="text-lg font-bold text-theme-on-surface">{{ $entry['value'] }}</native:text>
                 </native:row>
             @endforeach
         </native:column>

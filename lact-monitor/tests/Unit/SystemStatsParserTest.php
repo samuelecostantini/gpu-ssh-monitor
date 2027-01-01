@@ -23,7 +23,7 @@ class SystemStatsParserTest extends TestCase
         Mem:      32838217728    8534659072    1234567890           0    4567890123   22000000000
         Swap:             0           0           0
         __HLC_SECTION temps
-        {"k10temp-pci-00ab": {"adapter": "PCI", "temp1_input": 45.5, "temp1_label": "Tctl", "temp2_input": 38.2, "temp2_label": "Tdie"}}
+        {"k10temp-pci-00ab": {"Adapter": "PCI", "Tctl": {"temp1_input": 45.5}, "Tdie": {"temp2_input": 38.2}}}
         OUTPUT;
 
     public function test_it_computes_cpu_usage_from_two_stat_samples(): void
@@ -45,7 +45,7 @@ class SystemStatsParserTest extends TestCase
         $this->assertSame(22000000000, $stats->memAvailableBytes);
         $this->assertSame(0, $stats->swapTotalBytes);
         $this->assertSame(0, $stats->swapUsedBytes);
-        $this->assertSame(['Tctl' => 45.5, 'Tdie' => 38.2], $stats->temps);
+        $this->assertSame(['CPU Tctl' => 45.5, 'CPU Tdie' => 38.2], $stats->temps);
         $this->assertEqualsWithDelta(0.2599, $stats->memoryRatio(), 0.0001);
     }
 

@@ -58,14 +58,14 @@ return [
 
             // Surface = cards, sheets, dialogs. Background = page root.
             'surface' => '#FFFFFF',
-            'on-surface' => '#0F172A',
-            'background' => '#F8FAFC',
-            'on-background' => '#0F172A',
+            'on-surface' => '#10161D',
+            'background' => '#F4F6F8',
+            'on-background' => '#10161D',
 
             // Surface variant = filled text fields, muted tonal surfaces.
             // on-surface-variant = muted label/hint text on those surfaces.
-            'surface-variant' => '#F1F5F9',
-            'on-surface-variant' => '#475569',
+            'surface-variant' => '#E9EDF1',
+            'on-surface-variant' => '#52606D',
 
             // Text-field container, for the OUTLINED variant. Both are unset
             // on purpose, and unset means "transparent box, Material 3
@@ -85,8 +85,8 @@ return [
 
             // Outline = neutral borders (text fields, dividers, cards).
             // outline-variant = softer edges: hairline dividers, card seams.
-            'outline' => '#CBD5E1',
-            'outline-variant' => '#E2E8F0',
+            'outline' => '#C5CED6',
+            'outline-variant' => '#DFE5EA',
 
             // Destructive actions — maps to `variant="destructive"` on components.
             'destructive' => '#B91C1C',
@@ -96,6 +96,10 @@ return [
             'success' => '#15803D',
             'on-success' => '#FFFFFF',
 
+            // Running warm, or something that needs a look.
+            'warning' => '#B45309',
+            'on-warning' => '#FFFFFF',
+
             // Tertiary accent — for highlights, badges, emphasis not covered by primary.
             'accent' => '#C2410C',
             'on-accent' => '#FFFFFF',
@@ -104,28 +108,31 @@ return [
         'dark' => [
             // Leave empty or partial to auto-derive from `light` (luminance inversion).
             // Specify any token here to override the derived value.
-            'primary' => '#14B8A6',
-            'on-primary' => '#FFFFFF',
+            'primary' => '#2DD4BF',
+            'on-primary' => '#04211D',
 
-            'secondary' => '#94A3B8',
-            'on-secondary' => '#0F172A',
+            'secondary' => '#2A3541',
+            'on-secondary' => '#EEF2F5',
 
-            'surface' => '#1E293B',
-            'on-surface' => '#F8FAFC',
-            'background' => '#0F172A',
-            'on-background' => '#F8FAFC',
+            'surface' => '#141A21',
+            'on-surface' => '#EEF2F5',
+            'background' => '#0B0F14',
+            'on-background' => '#EEF2F5',
 
-            'surface-variant' => '#334155',
-            'on-surface-variant' => '#94A3B8',
+            'surface-variant' => '#212A34',
+            'on-surface-variant' => '#93A1AF',
 
-            'outline' => '#475569',
-            'outline-variant' => '#334155',
+            'outline' => '#3B4754',
+            'outline-variant' => '#212A34',
 
             'destructive' => '#F87171',
             'on-destructive' => '#0F172A',
 
             'success' => '#4ADE80',
             'on-success' => '#052E16',
+
+            'warning' => '#FBBF24',
+            'on-warning' => '#1F1300',
 
             'accent' => '#FDBA74',
             'on-accent' => '#0F172A',

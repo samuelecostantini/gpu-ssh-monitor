@@ -42,7 +42,8 @@ class GpuDetail extends NativeComponent
 
     public ?string $lastUpdated = null;
 
-    public bool $statsInFlight = false;
+    /** Unix time the running poll started, 0 when none runs. */
+    public int $statsStartedAt = 0;
 
     /**
      * Sensor name => rolling temperature samples.
@@ -121,7 +122,9 @@ class GpuDetail extends NativeComponent
 
     private function fetchStats(): void
     {
-        if ($this->statsInFlight) {
+        // A poll finished while another screen was on top is dropped, so "in
+        // flight" must expire or the stats would freeze.
+        if (time() - $this->statsStartedAt < 12) {
             return;
         }
 
@@ -131,7 +134,7 @@ class GpuDetail extends NativeComponent
             return;
         }
 
-        $this->statsInFlight = true;
+        $this->statsStartedAt = time();
 
         $client = SshClient::forHost($host);
         $gpuId = $this->gpuId;
@@ -151,14 +154,14 @@ class GpuDetail extends NativeComponent
                 $this->recordSample();
                 $this->statsError = null;
                 $this->lastUpdated = now()->format('H:i:s');
-                $this->statsInFlight = false;
+                $this->statsStartedAt = 0;
             })
             ->failed(function (\Throwable $e): void {
                 // Keep the last good stats on screen; only surface the error
                 // once, so a flaky link doesn't flicker the whole view.
                 Log::warning('GPU stats fetch failed', ['host' => $this->hostId, 'gpu' => $this->gpuId, 'error' => $e->getMessage()]);
                 $this->statsError ??= $e->getMessage();
-                $this->statsInFlight = false;
+                $this->statsStartedAt = 0;
             });
     }
 
@@ -175,7 +178,7 @@ class GpuDetail extends NativeComponent
 
         $timestamp = now()->getTimestamp();
 
-        foreach ($this->stats->temperatures as $sensor => $temp) {
+        foreach (array_slice($this->stats->orderedTemperatures(), 0, 3) as $sensor => $temp) {
             $this->tempHistory[$sensor][] = ['t' => $timestamp, 'v' => (float) $temp];
             $this->tempHistory[$sensor] = array_slice($this->tempHistory[$sensor], -self::HISTORY_LIMIT);
         }

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Expanded GPU notification. Android caps it at 256dp, header and actions
+     included, so every line is a single one. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/gpu_headline"
+        style="@style/GpuNotificationTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true" />
+
+    <TextView
+        android:id="@+id/gpu_model"
+        style="@style/GpuNotificationText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true" />
+
+    <TextView
+        android:id="@+id/gpu_strata"
+        style="@style/GpuNotificationText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true" />
+
+    <LinearLayout
+        android:id="@+id/gpu_vram_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/GpuNotificationText"
+            android:layout_width="52dp"
+            android:layout_height="wrap_content"
+            android:text="VRAM" />
+
+        <ProgressBar
+            android:id="@+id/gpu_vram_bar"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="0dp"
+            android:layout_height="8dp"
+            android:layout_weight="1"
+            android:progressTint="@color/gpu_monitor_accent" />
+
+        <TextView
+            android:id="@+id/gpu_vram_text"
+            style="@style/GpuNotificationText"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:gravity="end" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/gpu_power_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/GpuNotificationText"
+            android:layout_width="52dp"
+            android:layout_height="wrap_content"
+            android:text="Power" />
+
+        <ProgressBar
+            android:id="@+id/gpu_power_bar"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="0dp"
+            android:layout_height="8dp"
+            android:layout_weight="1"
+            android:progressTint="@color/gpu_monitor_accent" />
+
+        <TextView
+            android:id="@+id/gpu_power_text"
+            style="@style/GpuNotificationText"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:gravity="end" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/gpu_load_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/GpuNotificationText"
+            android:layout_width="52dp"
+            android:layout_height="wrap_content"
+            android:text="Load" />
+
+        <ProgressBar
+            android:id="@+id/gpu_load_bar"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="0dp"
+            android:layout_height="8dp"
+            android:layout_weight="1"
+            android:progressTint="@color/gpu_monitor_accent" />
+
+        <TextView
+            android:id="@+id/gpu_load_text"
+            style="@style/GpuNotificationText"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:gravity="end" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/gpu_temperatures"
+        style="@style/GpuNotificationText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:singleLine="true" />
+
+    <TextView
+        android:id="@+id/gpu_details"
+        style="@style/GpuNotificationText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true" />
+</LinearLayout>

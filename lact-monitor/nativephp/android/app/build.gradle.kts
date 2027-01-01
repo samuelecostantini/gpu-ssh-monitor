@@ -18,8 +18,8 @@ android {
         applicationId = "com.samuele.lactmonitor"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "DEBUG"
+        versionCode = 600
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -170,6 +170,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
     // END nativephp-plugin-dependencies
+    // SSH for the native GPU notification (gpumonitor package)
+    implementation("com.github.mwiede:jsch:2.28.10")
+    // JSch needs it on Android for Ed25519 host keys and Curve25519
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.material)

@@ -26,6 +26,7 @@ class GpuStats
         public readonly ?float $fanSpeedPercent = null,
         public readonly ?int $fanSpeedRpm = null,
         public readonly ?string $fanControlMode = null,
+        public readonly ?int $busyPercent = null,
     ) {}
 
     public function isEmpty(): bool
@@ -36,6 +37,44 @@ class GpuStats
     /**
      * Whether the GPU reports any kind of throttling.
      */
+    /**
+     * The hottest sensor, which is the one that throttles the card.
+     */
+    public function hottest(): ?float
+    {
+        return $this->temperatures === [] ? null : (float) max($this->temperatures);
+    }
+
+    /**
+     * The sensors in a fixed order, the telling ones first: `lact` prints
+     * them in a different order on every call.
+     *
+     * @return array<string, int|float>
+     */
+    public function orderedTemperatures(): array
+    {
+        $ordered = $this->temperatures;
+        $rank = array_flip(['junction', 'mem', 'edge']);
+
+        uksort($ordered, static fn (string $a, string $b): int => [$rank[$a] ?? 9, $a] <=> [$rank[$b] ?? 9, $b]);
+
+        return $ordered;
+    }
+
+    public function vramRatio(): ?float
+    {
+        return $this->vramUsedMiB !== null && $this->vramTotalMiB > 0
+            ? min(1.0, $this->vramUsedMiB / $this->vramTotalMiB)
+            : null;
+    }
+
+    public function powerRatio(): ?float
+    {
+        return $this->powerUsageW !== null && $this->powerCapW > 0
+            ? min(1.0, $this->powerUsageW / $this->powerCapW)
+            : null;
+    }
+
     public function isThrottled(): bool
     {
         return $this->throttling !== null && $this->throttling !== 'No';
@@ -60,6 +99,7 @@ class GpuStats
             'fanSpeedPercent' => $this->fanSpeedPercent,
             'fanSpeedRpm' => $this->fanSpeedRpm,
             'fanControlMode' => $this->fanControlMode,
+            'busyPercent' => $this->busyPercent,
         ];
     }
 
@@ -82,6 +122,7 @@ class GpuStats
             fanSpeedPercent: $data['fanSpeedPercent'] ?? null,
             fanSpeedRpm: $data['fanSpeedRpm'] ?? null,
             fanControlMode: $data['fanControlMode'] ?? null,
+            busyPercent: $data['busyPercent'] ?? null,
         );
     }
 }

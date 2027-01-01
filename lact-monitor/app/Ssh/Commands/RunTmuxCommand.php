@@ -2,8 +2,8 @@
 
 namespace App\Ssh\Commands;
 
-use App\Parsers\ActionLogParser;
 use App\Ssh\CommandResult;
+use App\Ssh\RemoteScript;
 use App\Ssh\SshClient;
 
 /**
@@ -34,7 +34,7 @@ class RunTmuxCommand implements RemoteCommand
 
     public function execute(SshClient $ssh): CommandResult
     {
-        $inner = $this->command.'; __rc=$?; printf "\n'.ActionLogParser::SENTINEL.'%s\n" "$__rc"; exit "$__rc"';
+        $inner = RemoteScript::reportingExitCode($this->command);
 
         // tmux runs its command argument through the shell, so the
         // redirection to the log file lives inside that argument.

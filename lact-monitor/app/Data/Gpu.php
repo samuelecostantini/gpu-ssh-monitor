@@ -14,6 +14,11 @@ class Gpu
         public readonly ?string $gpuType = null,
     ) {}
 
+    public function isDedicated(): bool
+    {
+        return $this->gpuType === 'Dedicated';
+    }
+
     /**
      * @return array{index: int, pciId: string, name: string, gpuType: string|null}
      */

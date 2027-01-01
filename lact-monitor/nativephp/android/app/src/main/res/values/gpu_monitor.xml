@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gpu_monitor_accent">#0F9D8F</color>
+
+    <!-- The Compat styles follow the shade's light or dark theme. -->
+    <style name="GpuNotificationTitle" parent="TextAppearance.Compat.Notification.Title" />
+
+    <style name="GpuNotificationText" parent="TextAppearance.Compat.Notification">
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

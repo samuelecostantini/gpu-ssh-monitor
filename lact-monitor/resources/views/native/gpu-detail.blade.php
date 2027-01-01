@@ -20,15 +20,7 @@
         ? min(1.0, max(0.0, $stats->fanSpeedPercent / 100))
         : null;
 
-    // Semantic fill for meter bars: theme primary until things get warm.
-    $meterColor = static function (?float $ratio): ?string {
-        return match (true) {
-            $ratio === null => null,
-            $ratio >= 0.9 => '#EF4444',
-            $ratio >= 0.7 => '#F59E0B',
-            default => null,
-        };
-    };
+    $meterColor = \App\Data\Format::meterColor(...);
 
     $watts = static fn (?float $w): string => $w === null ? '' : rtrim(rtrim(number_format($w, 1), '0'), '.');
 
@@ -46,8 +38,8 @@
         $tiles[] = ['value' => round($stats->fanSpeedPercent).'%', 'label' => 'Fan'];
     }
 
-    // One line per sensor, cycling through the palette by position.
-    $sensorPalette = ['#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4'];
+    // At most three sensors; validated for colour blindness on both themes.
+    $sensorPalette = ['#EB6834', '#2A78D6', '#1BAF7A'];
 
     $tempSeries = [];
     $paletteIndex = 0;
@@ -63,7 +55,7 @@
 
     $powerSeries = $powerHistory === []
         ? []
-        : [['name' => 'Power', 'color' => '#3B82F6', 'points' => $powerHistory]];
+        : [['name' => 'Power', 'color' => '#2A78D6', 'points' => $powerHistory]];
 @endphp
 
 <native:top-bar :title="$gpuModel !== null ? $gpuModel : 'GPU #'.($gpuId)" subtitle="Live via lact cli" back />
@@ -72,7 +64,7 @@
     <native:column class="w-full gap-5 p-4">
 
         {{-- Status line --}}
-        <native:column class="w-full gap-3 rounded-lg bg-theme-surface p-4">
+        <native:column class="w-full gap-3 rounded-2xl bg-theme-surface p-4">
             <native:row class="w-full items-center justify-between">
                 <native:row class="items-center gap-2">
                     @if ($stats === null)
@@ -107,7 +99,7 @@
 
         {{-- Trend charts --}}
         @if ($tempSeries !== [] || $powerSeries !== [])
-            <native:column class="w-full gap-4 rounded-lg bg-theme-surface p-4">
+            <native:column class="w-full gap-4 rounded-2xl bg-theme-surface p-4">
                 <native:text class="text-lg font-bold text-theme-on-surface">Trend</native:text>
 
                 @if ($tempSeries !== [])
@@ -121,7 +113,7 @@
         @endif
 
         {{-- Live stats --}}
-        <native:column class="w-full gap-3 rounded-lg bg-theme-surface p-4">
+        <native:column class="w-full gap-3 rounded-2xl bg-theme-surface p-4">
             <native:row class="w-full items-center justify-between">
                 <native:text class="text-lg font-bold text-theme-on-surface">Live stats</native:text>
             </native:row>
@@ -175,6 +167,20 @@
                     </native:column>
                 @endif
 
+                @foreach ($stats->orderedTemperatures() as $sensor => $celsius)
+                    <native:row class="w-full items-center justify-between py-1">
+                        <native:text class="text-theme-on-surface-variant">{{ ucfirst($sensor) }} temperature</native:text>
+                        <native:text class="font-medium {{ \App\Data\Format::heatClass($celsius) }}">{{ $celsius }}°C</native:text>
+                    </native:row>
+                @endforeach
+
+                @if ($stats->busyPercent !== null)
+                    <native:row class="w-full items-center justify-between py-1">
+                        <native:text class="text-theme-on-surface-variant">Load</native:text>
+                        <native:text class="font-medium text-theme-on-surface">{{ $stats->busyPercent }}%</native:text>
+                    </native:row>
+                @endif
+
                 @if ($stats->gpuClockMhz !== null)
                     <native:row class="w-full items-center justify-between py-1">
                         <native:text class="text-theme-on-surface-variant">GPU Clock</native:text>
@@ -213,7 +219,7 @@
         </native:column>
 
         {{-- Detailed info --}}
-        <native:column class="w-full gap-2 rounded-lg bg-theme-surface p-4">
+        <native:column class="w-full gap-2 rounded-2xl bg-theme-surface p-4">
             <native:text class="text-lg font-bold text-theme-on-surface">Info</native:text>
 
             @if ($infoLoading)

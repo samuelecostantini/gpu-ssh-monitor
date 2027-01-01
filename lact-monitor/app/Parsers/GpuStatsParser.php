@@ -36,6 +36,8 @@ class GpuStatsParser
         $fanSpeedPercent = null;
         $fanSpeedRpm = null;
         $fanControlMode = null;
+        $busyPercent = null;
+        $sysfsPower = null;
 
         foreach (preg_split('/\R/', $output) ?: [] as $line) {
             $line = trim($line);
@@ -71,7 +73,16 @@ class GpuStatsParser
                 $fanSpeedRpm = isset($m[2]) && $m[2] !== '' ? (int) $m[2] : null;
             } elseif (preg_match('/^Fan Control Mode:\s*(.+)$/u', $line, $m)) {
                 $fanControlMode = trim($m[1]);
+            } elseif (preg_match('/^Sysfs Busy:\s*(\d+)$/', $line, $m)) {
+                $busyPercent = (int) $m[1];
+            } elseif (preg_match('/^Sysfs Power:\s*(\d+)\s*\/\s*(\d*)$/', $line, $m)) {
+                // Microwatts; the cap is empty on cards without one.
+                $sysfsPower = [(int) $m[1] / 1_000_000, $m[2] !== '' ? (int) $m[2] / 1_000_000 : null];
             }
+        }
+
+        if ($powerUsageW === null && $sysfsPower !== null) {
+            [$powerUsageW, $powerCapW] = $sysfsPower;
         }
 
         return new GpuStats(
@@ -88,6 +99,7 @@ class GpuStatsParser
             fanSpeedPercent: $fanSpeedPercent,
             fanSpeedRpm: $fanSpeedRpm,
             fanControlMode: $fanControlMode,
+            busyPercent: $busyPercent,
         );
     }
 }
